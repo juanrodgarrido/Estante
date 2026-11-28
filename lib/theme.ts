@@ -21,7 +21,7 @@ declare global {
  */
 export const themeScript = `(function(){var K=${JSON.stringify(THEME_STORAGE_KEY)},E=${JSON.stringify(THEME_EVENT)},C=${JSON.stringify(THEME_COLORS)},d=document.documentElement,q=window.matchMedia("(prefers-color-scheme: dark)");
 function get(){try{var v=localStorage.getItem(K);return v==="light"||v==="dark"?v:"system"}catch(e){return"system"}}
-function apply(){var p=get(),t=p==="system"?(q.matches?"dark":"light"):p;d.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.setAttribute("name","theme-color");document.head.appendChild(m)}m.setAttribute("content",C[t])}
+function apply(){var p=get(),t=p==="system"?(q.matches?"dark":"light"):p;d.setAttribute("data-theme",t);var o=document.querySelectorAll('meta[name="theme-color"]'),i;for(i=0;i<o.length;i++)if(o[i].getAttribute("content")===C[t]&&o.length===1)return;for(i=0;i<o.length;i++)o[i].parentNode.removeChild(o[i]);var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",C[t]);document.head.appendChild(m)}
 function emit(){window.dispatchEvent(new Event(E))}
 function set(p){try{if(p==="system")localStorage.removeItem(K);else localStorage.setItem(K,p)}catch(e){}apply();emit()}
 window.__estanteTheme={get:get,set:set};
