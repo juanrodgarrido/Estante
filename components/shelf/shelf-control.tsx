@@ -7,25 +7,36 @@ import { cn } from "@/lib/utils";
 import {
   removeFromShelfAction,
   setRatingAction,
+  setReadDateAction,
   setShelfStatusAction,
 } from "@/server/shelf/actions";
-import { SHELF_LABELS, SHELF_STATUSES, type ShelfState, type ShelfStatus } from "@/types/shelf";
+import {
+  READ_WHEN_LABELS,
+  SHELF_LABELS,
+  SHELF_STATUSES,
+  type ReadWhen,
+  type ShelfState,
+  type ShelfStatus,
+} from "@/types/shelf";
 import { ReadingProgress } from "./reading-progress";
+import { ReadWhenPicker } from "./read-when-picker";
 import { SHELF_ICONS } from "./shelf-icons";
 import { StarRating } from "./star-rating";
 
 type Change =
-  | { type: "status"; status: ShelfStatus }
+  | { type: "status"; status: ShelfStatus; readWhen?: ReadWhen }
   | { type: "rating"; rating: number | null }
+  | { type: "readWhen"; readWhen: ReadWhen }
   | { type: "remove" };
 
-type Move = Exclude<Change, { type: "rating" }>;
+type Move = Extract<Change, { type: "status" | "remove" }>;
 
 function reduce(state: ShelfState | null, change: Change): ShelfState | null {
   if (change.type === "remove") return null;
   if (change.type === "rating") return state ? { ...state, rating: change.rating ?? undefined } : state;
+  if (change.type === "readWhen") return state ? { ...state, readWhen: change.readWhen } : state;
   if (state?.status === change.status) return state;
-  return { status: change.status };
+  return { status: change.status, ...(change.status === "read" ? { readWhen: change.readWhen ?? "year" } : {}) };
 }
 
 /** Selector de estantería de la ficha: añadir, mover, valorar y quitar, con cambios optimistas. */
@@ -43,7 +54,9 @@ export function ShelfControl({
   const [editingReview, setEditingReview] = useState(false);
   /** Movimiento pendiente de confirmar: sacar de Leídos un libro con reseña la borra. */
   const [confirming, setConfirming] = useState<Move | null>(null);
-  const [, startTransition] = useTransition();
+  /** Pregunta «¿Cuándo lo leíste?»: al añadir directo a Leídos o al cambiar la fecha. */
+  const [asking, setAsking] = useState<"add" | "change" | null>(null);
+  const [pending, startTransition] = useTransition();
 
   function run(change: Change, action: () => ReturnType<typeof setShelfStatusAction>) {
     setError(null);
@@ -54,8 +67,25 @@ export function ShelfControl({
     });
   }
 
+  function submitWhen(when: { readWhen: ReadWhen }) {
+    const mode = asking;
+    setAsking(null);
+    if (mode === "add") {
+      run({ type: "status", status: "read", ...when }, () =>
+        setShelfStatusAction({ bookId, status: "read", ...when }),
+      );
+    } else {
+      run({ type: "readWhen", ...when }, () => setReadDateAction({ bookId, ...when }));
+    }
+  }
+
   /** Lanza el cambio, o pide confirmación si se perdería la reseña. */
   function move(change: Move) {
+    // Directo a Leídos (no venía de Leyendo): primero se pregunta cuándo se leyó.
+    if (change.type === "status" && change.status === "read" && state?.status !== "reading") {
+      setAsking("add");
+      return;
+    }
     if (state?.status === "read" && state.review && !(change.type === "status" && change.status === "read")) {
       setConfirming(change);
       return;
@@ -88,6 +118,7 @@ export function ShelfControl({
               aria-pressed={active}
               onClick={() => {
                 if (active) return;
+                setAsking(null);
                 move({ type: "status", status });
               }}
               className={cn(
@@ -113,8 +144,27 @@ export function ShelfControl({
         />
       ) : null}
 
+      {asking === "add" ? (
+        <ReadWhenPicker pending={pending} onSubmit={submitWhen} onCancel={() => setAsking(null)} />
+      ) : null}
+
       {state?.status === "read" ? (
         <div className="rounded-xl border border-border bg-card p-4 text-center">
+          {asking === "change" ? (
+            <ReadWhenPicker
+              current={state.readWhen}
+              pending={pending}
+              onSubmit={submitWhen}
+              onCancel={() => setAsking(null)}
+            />
+          ) : (
+            <p className="mb-2 text-sm text-muted-foreground">
+              Leído: {state.readWhen ? READ_WHEN_LABELS[state.readWhen].toLowerCase() : "—"}{" · "}
+              <button type="button" onClick={() => setAsking("change")} className="inline-flex h-11 items-center font-medium text-primary">
+                Cambiar
+              </button>
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             {state.rating ? "Tu valoración" : "¿Qué nota le das? (opcional)"}
           </p>

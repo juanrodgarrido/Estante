@@ -9,6 +9,7 @@ import {
   removeSchema,
   setProgressSchema,
   setRatingSchema,
+  setReadDateSchema,
   setReviewSchema,
   setStatusSchema,
 } from "@/lib/validation/shelf";
@@ -49,7 +50,8 @@ export async function setShelfStatusAction(input: unknown): Promise<ActionResult
   const user = await getCurrentUser();
   const parsed = setStatusSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { bookId, status, rating, review, discardReview } = parsed.data;
+  const { bookId, status, rating, review, discardReview, readWhen } = parsed.data;
+  const now = new Date();
 
   try {
     const book = await (await getDb()).collection("books").findOne({ _id: new ObjectId(bookId) }, { projection: { _id: 1 } });
@@ -58,7 +60,11 @@ export async function setShelfStatusAction(input: unknown): Promise<ActionResult
     const userBooks = await getUserBooks();
     const filter = { userId: new ObjectId(user.id), bookId: book._id };
     const existing = await userBooks.findOne(filter);
-    const now = new Date();
+    const fromReading = existing?.status === "reading";
+    const alreadyRead = existing?.status === "read";
+    // Directo a Leídos (sin pasar por Leyendo): hay que saber cuándo se leyó.
+    const directAdd = status === "read" && !fromReading && !alreadyRead;
+    if (directAdd && !readWhen) return { ok: false, error: "Indica cuándo lo leíste" };
 
     // La reseña solo vive en «Leídos»: sacar el libro de ahí exige confirmarlo.
     if (existing?.review && status !== "read" && !discardReview) {
@@ -80,16 +86,27 @@ export async function setShelfStatusAction(input: unknown): Promise<ActionResult
     if (status === "reading") {
       set.startedAt = existing?.status === "reading" ? (existing.startedAt ?? now) : now;
       unset.finishedAt = 1;
+      unset.readWhen = 1;
       unset.rating = 1;
-      if (existing?.status !== "reading") unset.currentPage = 1;
+      if (!fromReading) unset.currentPage = 1;
     } else if (status === "read") {
-      set.finishedAt = existing?.status === "read" ? (existing.finishedAt ?? now) : now;
+      if (fromReading) {
+        // «Lo he terminado»: cuenta para el año y genera actividad.
+        set.finishedAt = now;
+        unset.readWhen = 1;
+      } else if (directAdd && readWhen) {
+        set.readWhen = readWhen;
+        if (readWhen === "year") set.finishedAt = now;
+        else unset.finishedAt = 1;
+      }
+      // Si ya estaba leído, la fecha no se toca (para cambiarla: `setReadDateAction`).
       if (rating !== undefined) set.rating = rating;
-      else if (existing?.status !== "read") unset.rating = 1;
+      else if (!alreadyRead) unset.rating = 1;
       unset.currentPage = 1;
     } else {
       unset.startedAt = 1;
       unset.finishedAt = 1;
+      unset.readWhen = 1;
       unset.rating = 1;
       unset.currentPage = 1;
     }
@@ -108,14 +125,16 @@ export async function setShelfStatusAction(input: unknown): Promise<ActionResult
     );
 
     // Actividad para los amigos: solo cuando cambia algo visible.
-    if (status === "reading" && existing?.status !== "reading") {
+    // Añadir directamente a Leídos nunca genera «ha terminado» ni «valoró».
+    if (status === "reading" && !fromReading) {
       await recordActivity(user.id, bookId, "started");
-    } else if (status === "read" && existing?.status !== "read") {
+    } else if (status === "read" && fromReading) {
       await recordActivity(user.id, bookId, "finished", rating);
-    } else if (status === "read" && rating !== undefined && rating !== existing?.rating) {
+    } else if (status === "read" && alreadyRead && !existing?.readWhen && rating !== undefined && rating !== existing?.rating) {
       await recordActivity(user.id, bookId, "rated", rating);
     }
-    if (status === "read" && existing?.status !== "read") await syncGoalCompletion(user.id);
+    if (fromReading && status === "read") await syncGoalCompletion(user.id);
+    else if (directAdd && readWhen === "year") await syncGoalCompletion(user.id);
     if (status !== "read" && existing?.review) await clearReviewActivity(user.id, bookId);
     if (status === "read" && review && reviewChanged(existing?.review, review)) {
       await recordReviewActivity(user.id, bookId);
@@ -135,17 +154,56 @@ export async function setRatingAction(input: unknown): Promise<ActionResult> {
   const { bookId, rating } = parsed.data;
 
   try {
-    const result = await (await getUserBooks()).updateOne(
+    const before = await (await getUserBooks()).findOneAndUpdate(
       { userId: new ObjectId(user.id), bookId: new ObjectId(bookId), status: "read" },
       rating === null
         ? { $unset: { rating: 1 }, $set: { updatedAt: new Date() } }
         : { $set: { rating, updatedAt: new Date() } },
+      { returnDocument: "before", projection: { readWhen: 1 } },
     );
-    if (result.matchedCount === 0) return { ok: false, error: "Este libro no está en tus leídos" };
+    if (!before) return { ok: false, error: "Este libro no está en tus leídos" };
     if (rating === null) await clearRatingActivity(user.id, bookId);
-    else await recordActivity(user.id, bookId, "rated", rating);
+    // Un libro añadido directamente a Leídos no genera «valoró».
+    else if (!before.readWhen) await recordActivity(user.id, bookId, "rated", rating);
   } catch (error) {
     console.error("setRatingAction", error);
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * Cambia cuándo se leyó un libro ya leído. Recalcula solo el reto y las estadísticas (se
+ * calculan al leer) y nunca genera actividad.
+ */
+export async function setReadDateAction(input: unknown): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  const parsed = setReadDateSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { bookId, readWhen } = parsed.data;
+  const now = new Date();
+
+  try {
+    const userBooks = await getUserBooks();
+    const filter = { userId: new ObjectId(user.id), bookId: new ObjectId(bookId), status: "read" as const };
+    const existing = await userBooks.findOne(filter, { projection: { finishedAt: 1 } });
+    if (!existing) return { ok: false, error: "Este libro no está en tus leídos" };
+
+    const set: Partial<UserBookDoc> = { readWhen };
+    const unset: Record<string, 1> = {};
+    if (readWhen === "year") {
+      const inYear = existing.finishedAt?.getUTCFullYear() === now.getUTCFullYear();
+      if (!inYear) set.finishedAt = now;
+    } else {
+      unset.finishedAt = 1;
+    }
+    await userBooks.updateOne(filter, {
+      $set: set,
+      ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+    });
+  } catch (error) {
+    console.error("setReadDateAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
   refresh();

@@ -1,7 +1,7 @@
 import "server-only";
 import { ObjectId, type Collection } from "mongodb";
 import { getDb } from "@/lib/db";
-import type { ShelfEntry, ShelfState, ShelfStatus } from "@/types/shelf";
+import type { ReadWhen, ShelfEntry, ShelfState, ShelfStatus } from "@/types/shelf";
 
 export type UserBookDoc = {
   _id: ObjectId;
@@ -12,6 +12,12 @@ export type UserBookDoc = {
   currentPage?: number;
   startedAt?: Date;
   finishedAt?: Date;
+  /**
+   * Solo si se añadió directamente a Leídos (sin pasar por Leyendo) o se cambió la fecha.
+   * Con «before» no hay `finishedAt`. Su presencia indica que no se generó actividad
+   * «ha terminado», así que tampoco «valoró». Los datos anteriores no lo tienen.
+   */
+  readWhen?: ReadWhen;
   /** Solo puede existir con `status: "read"`. */
   review?: { text: string; hasSpoilers: boolean; createdAt: Date; updatedAt: Date };
   createdAt: Date;
@@ -33,6 +39,13 @@ export async function getUserBooks(): Promise<Collection<UserBookDoc>> {
   return collection;
 }
 
+/** Cuándo se leyó, según los datos guardados (el año es el natural en UTC, como el reto). */
+function deriveReadWhen(doc: UserBookDoc): ReadWhen | undefined {
+  if (doc.status !== "read") return undefined;
+  if (doc.finishedAt) return doc.finishedAt.getUTCFullYear() === new Date().getUTCFullYear() ? "year" : "before";
+  return "before";
+}
+
 /** Estado del libro en la estantería del usuario, o `null` si no está. */
 export async function getShelfState(userId: string, bookId: string): Promise<ShelfState | null> {
   const doc = await (await getUserBooks()).findOne({
@@ -42,6 +55,7 @@ export async function getShelfState(userId: string, bookId: string): Promise<She
   if (!doc) return null;
   return {
     status: doc.status,
+    readWhen: deriveReadWhen(doc),
     rating: doc.rating,
     currentPage: doc.currentPage,
     review: doc.review

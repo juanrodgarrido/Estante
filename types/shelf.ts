@@ -10,9 +10,19 @@ export const SHELF_LABELS: Record<ShelfStatus, string> = {
   want: "Pendiente",
 };
 
+/** Cuándo se leyó un libro: este año (cuenta para el reto y las estadísticas) o antes de este año. */
+export type ReadWhen = "year" | "before";
+
+export const READ_WHEN_LABELS: Record<ReadWhen, string> = {
+  year: "Este año",
+  before: "Antes de este año",
+};
+
 /** Estado de un libro en la estantería del usuario (serializable). */
 export type ShelfState = {
   status: ShelfStatus;
+  /** Solo en libros leídos. */
+  readWhen?: ReadWhen;
   rating?: number;
   currentPage?: number;
   /** Solo en libros leídos. */

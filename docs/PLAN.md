@@ -181,6 +181,16 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - **Carrie**: el registro guardado *es* la edición francesa (`language: "fr"`, «Nouvelle traduction»), por lo que su portada francesa es coherente con el libro. Para verla en español hay que añadir la edición española (otro registro); el buscador solo prioriza el español cuando la consulta lo parece.
 - Resultado sobre la base real (84 libros): 63 con ≥ 400 px, 20 con < 400 px (es lo mejor que hay en las tres fuentes), 1 sin portada, 0 apaisadas. Sin dependencias ni variables nuevas.
 
+### Decisión: libros leídos hace tiempo («¿Cuándo lo leíste?»)
+
+- **Dos casos**: (1) Leyendo → Leído («Lo he terminado», o el botón Leído de la ficha estando en Leyendo): igual que antes (`finishedAt` = ahora, actividad `finished`, cuenta para el año). (2) Directo a Leídos desde la ficha (desde Pendiente o sin estar en la estantería): `ReadWhenPicker` pregunta «Este año» o «Antes de este año» (no se pregunta el mes: lo que importa es el año). El servidor lo exige (`setShelfStatusAction` → «Indica cuándo lo leíste» si falta `readWhen`).
+- **Datos**: `userBooks.readWhen?: "year" | "before"`. «Este año» guarda `finishedAt` = ahora. «Antes de este año» **no tiene `finishedAt`**, así que no entran en el reto, en `readThisYear` ni en las páginas del año, pero sí en `readTotal` (ya contaba todos los `read`). Pasar a Leyendo/Pendiente borra `readWhen`; «Lo he terminado» también.
+- **Actividad**: añadir directo nunca genera `finished` ni `rated`: `setRatingAction` y la rama de nota de `setShelfStatusAction` omiten `rated` si el libro tiene `readWhen` (los datos antiguos no lo tienen y se comportan como siempre). `reviewed` sigue generándose. Con «Este año» sí se llama a `syncGoalCompletion` (puede salir «reto cumplido», que es otro tipo de actividad); con «Antes» no.
+- **Cambiar la fecha** (`setReadDateAction`, ficha, «Leído: … · Cambiar»): reescribe `readWhen`/`finishedAt` (si ya era de este año, conserva la fecha) y no genera ni borra actividad ni toca `updatedAt`; no llama a `syncGoalCompletion`. El reto y las estadísticas se recalculan solos porque se calculan al leer. Una actividad `finished` anterior de un libro que pasa a «Antes» se queda.
+- **Lectura** (`deriveReadWhen` en `server/shelf/repository.ts`): con `finishedAt`, «year» si es del año actual (UTC) y «before» si no (un libro de «Este año» pasa a «Antes» solo al cambiar de año); sin `finishedAt`, «before» (también en datos antiguos sin fecha). Si el valor guardado fuera `"unknown"` (primera versión, sin commit), sigue contando como marcador de «añadido directo».
+- **Datos existentes sin tocar.** Ya leído, pasar de nuevo a Leído ya no pone `finishedAt = ahora` aunque no tuviera (antes sí).
+- **Sin probar con datos reales** (sin sesión de prueba): solo typecheck, lint y build. Comprobar añadir 5 libros como «Antes» (sin actividad, reto y «este año» igual, «leídos» +5) y Leyendo → Leído. Sin dependencias ni variables nuevas.
+
 (Claude añade aquí las decisiones nuevas de cada sesión.)
 
 ---

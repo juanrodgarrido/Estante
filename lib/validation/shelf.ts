@@ -12,9 +12,13 @@ const reviewFields = {
   hasSpoilers: z.boolean(),
 };
 
+const readWhen = z.enum(["year", "before"], { message: "Indica cuándo lo leíste" });
+
 export const setStatusSchema = z.object({
   bookId,
   status: z.enum(["read", "reading", "want"]),
+  /** Obligatorio al añadir directamente a Leídos (sin pasar por Leyendo). */
+  readWhen: readWhen.optional(),
   rating: z.number().int().min(1).max(5).optional(),
   /** Reseña opcional al marcar como leído. */
   review: z.object(reviewFields).optional(),
@@ -25,6 +29,8 @@ export const setStatusSchema = z.object({
 export const setReviewSchema = z.object({ bookId, ...reviewFields });
 
 export const deleteReviewSchema = z.object({ bookId });
+
+export const setReadDateSchema = z.object({ bookId, readWhen });
 
 export const setRatingSchema = z.object({
   bookId,
