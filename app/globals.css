@@ -2,8 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* El modo oscuro sigue al sistema (sin interruptor). */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* El modo oscuro depende de `data-theme` en <html> (lo pone el script de lib/theme.ts: sistema, claro u oscuro). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
  * Estante — "papel y tinta".
@@ -71,35 +71,33 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.2 0.02 55);
-    --foreground: oklch(0.94 0.02 86);
-    --card: oklch(0.25 0.024 55);
-    --card-foreground: oklch(0.94 0.02 86);
-    --popover: oklch(0.27 0.025 55);
-    --popover-foreground: oklch(0.94 0.02 86);
-    --primary: oklch(0.77 0.13 70);
-    --primary-foreground: oklch(0.2 0.02 55);
-    --secondary: oklch(0.32 0.04 130);
-    --secondary-foreground: oklch(0.9 0.04 125);
-    --muted: oklch(0.29 0.022 55);
-    --muted-foreground: oklch(0.72 0.03 76);
-    --accent: oklch(0.34 0.05 60);
-    --accent-foreground: oklch(0.92 0.05 80);
-    --destructive: oklch(0.72 0.16 25);
-    --border: oklch(0.35 0.022 55);
-    --input: oklch(0.35 0.022 55);
-    --ring: oklch(0.72 0.12 70);
+:root[data-theme="dark"] {
+  --background: oklch(0.2 0.02 55);
+  --foreground: oklch(0.94 0.02 86);
+  --card: oklch(0.25 0.024 55);
+  --card-foreground: oklch(0.94 0.02 86);
+  --popover: oklch(0.27 0.025 55);
+  --popover-foreground: oklch(0.94 0.02 86);
+  --primary: oklch(0.77 0.13 70);
+  --primary-foreground: oklch(0.2 0.02 55);
+  --secondary: oklch(0.32 0.04 130);
+  --secondary-foreground: oklch(0.9 0.04 125);
+  --muted: oklch(0.29 0.022 55);
+  --muted-foreground: oklch(0.72 0.03 76);
+  --accent: oklch(0.34 0.05 60);
+  --accent-foreground: oklch(0.92 0.05 80);
+  --destructive: oklch(0.72 0.16 25);
+  --border: oklch(0.35 0.022 55);
+  --input: oklch(0.35 0.022 55);
+  --ring: oklch(0.72 0.12 70);
 
-    --chart-1: oklch(0.77 0.13 70);
-    --chart-2: oklch(0.7 0.09 135);
-    --chart-3: oklch(0.65 0.13 45);
-    --chart-4: oklch(0.82 0.05 85);
-    --chart-5: oklch(0.5 0.05 55);
+  --chart-1: oklch(0.77 0.13 70);
+  --chart-2: oklch(0.7 0.09 135);
+  --chart-3: oklch(0.65 0.13 45);
+  --chart-4: oklch(0.82 0.05 85);
+  --chart-5: oklch(0.5 0.05 55);
 
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 @theme inline {

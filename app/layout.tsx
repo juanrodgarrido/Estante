@@ -3,6 +3,8 @@ import { Fraunces, Instrument_Sans } from "next/font/google";
 import { BlockZoom } from "@/components/pwa/block-zoom";
 import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
+import { ThemeSync } from "@/components/theme/theme-sync";
+import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -37,10 +39,7 @@ export const viewport: Viewport = {
   userScalable: false,
   viewportFit: "cover",
   colorScheme: "light dark",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f2e4" },
-    { media: "(prefers-color-scheme: dark)", color: "#1d140d" },
-  ],
+  // `theme-color` lo gestiona el script de tema (lib/theme.ts): sigue al tema elegido, no al del sistema.
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -48,8 +47,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="es"
       className={`${fraunces.variable} ${instrumentSans.variable} h-full`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="flex min-h-full flex-col">
+        <ThemeSync />
         <BlockZoom />
         <OfflineBanner />
         <RegisterServiceWorker />

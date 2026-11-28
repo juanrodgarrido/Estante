@@ -39,6 +39,15 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - ESLint ignora `.claude/**` (scripts de las skills). `.gitignore` versiona `.env.example` y ignora `.taste-skill/`.
 - La skill `design-taste-frontend` está pensada para webs de empresa y su deal de paletas para `saas` solo ofrece fondos oscuros fríos, así que solo se aplicaron sus reglas de sistema (una escala de radios, un estilo de botón, contraste, objetivos de 44 px, sin violeta). La paleta y las fuentes son propias. Su checker/gate de páginas no se ejecuta en este proyecto.
 
+### Apariencia (tema manual, posterior a la Sesión 10c)
+
+- Apartado «Apariencia» en `/ajustes` (`components/settings/appearance-picker.tsx`): Sistema (por defecto), Claro y Oscuro. Se guarda **por dispositivo** en `localStorage` (`estante-tema`; «Sistema» = sin clave). No se usa cookie: leerla en el root layout con `cookies()` haría dinámico todo el árbol con Cache Components.
+- Fuente de verdad: el script síncrono de `lib/theme.ts` (`themeScript`) en el `<head>` de `app/layout.tsx`. Pone `data-theme="light|dark"` en `<html>` (siempre el tema **efectivo**, también con «Sistema»), sigue a `prefers-color-scheme` en tiempo real y a `storage` (otras pestañas), y expone `window.__estanteTheme {get,set}` + el evento `estante:theme`. Sin parpadeo porque corre antes del primer pintado; `<html>` lleva `suppressHydrationWarning`.
+- CSS: la variante `dark` de Tailwind es `&:where([data-theme="dark"], [data-theme="dark"] *)` y los tokens oscuros están en `:root[data-theme="dark"]` (mismos valores que antes). Los colores no cambian.
+- `theme-color`: ya no está en `viewport`; el script crea y actualiza su propio `<meta name="theme-color">` con el color del tema elegido (`THEME_COLORS`). `statusBarStyle: "black"` y el manifest no se tocan (cambiarlos obliga a reinstalar la PWA).
+- `ThemeSync` (`components/theme/theme-sync.tsx`) reaplica el tema en `useLayoutEffect`: en desarrollo Strict Mode borra los atributos de `<html>`. Sin JS el tema queda en claro.
+- Sin dependencias ni variables de entorno nuevas.
+
 ### Decisiones de la Sesión 2 (`deploy`)
 
 - Sin `vercel.json` ni cambios en `next.config.ts`: Vercel detecta Next.js solo. El build no necesita ninguna variable de entorno; `/api/health` (dinámico) solo necesita `MONGODB_URI` en ejecución.
@@ -326,7 +335,7 @@ Las colecciones de Better Auth (`user`, `session`, `account`, `verification`) la
 
 ## Sistema de diseño
 
-Dirección: **«papel y tinta»**. Una app de lectura cálida, con titulares en serif con carácter y una interfaz sobria para que las portadas sean las protagonistas. Los tokens viven en `app/globals.css` (`:root` y `@media (prefers-color-scheme: dark)`); el modo oscuro sigue al sistema, sin interruptor. Nunca se usa violeta.
+Dirección: **«papel y tinta»**. Una app de lectura cálida, con titulares en serif con carácter y una interfaz sobria para que las portadas sean las protagonistas. Los tokens viven en `app/globals.css` (`:root` y `@media (prefers-color-scheme: dark)`); el tema (Sistema/Claro/Oscuro) se elige en Ajustes y los tokens oscuros viven en `:root[data-theme="dark"]`. Nunca se usa violeta.
 
 **Color** (OKLCH en el CSS; hex aproximado entre paréntesis)
 
@@ -342,7 +351,7 @@ Dirección: **«papel y tinta»**. Una app de lectura cálida, con titulares en 
 | `border` | arena | marrón sutil |
 | `destructive` | rojo ladrillo | coral suave |
 
-`theme-color` del navegador: `#f8f2e4` (claro) y `#1d140d` (oscuro).
+`theme-color` del navegador: `#f8f2e4` (claro) y `#1d140d` (oscuro); lo gestiona el script de tema (ver «Apariencia»).
 
 **Tipografía** (`next/font/google`)
 
