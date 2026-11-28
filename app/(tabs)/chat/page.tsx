@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { MessageCircle } from "lucide-react";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 import { CHAT_LIST_PANE, ChatListPane } from "@/components/chat/chat-list-pane";
 
 export const metadata: Metadata = { title: "Chat" };
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Chat" };
 export default function ChatPage() {
   return (
     <>
+      <FreshnessStamp />
       <div className={`flex flex-1 flex-col ${CHAT_LIST_PANE}`}>
         <ChatListPane />
       </div>

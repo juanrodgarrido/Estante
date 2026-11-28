@@ -6,6 +6,8 @@ import type PusherClient from "pusher-js";
 // Mismos nombres que en `server/realtime/pusher.ts`.
 export const conversationChannel = (conversationId: string) => `private-conversation-${conversationId}`;
 export const userChannel = (userId: string) => `private-user-${userId}`;
+/** Algo de un amigo ha cambiado (mismo nombre que en `server/realtime/notify.ts`). */
+export const SOCIAL_CHANGED = "social-changed";
 
 let clientPromise: Promise<PusherClient | null> | undefined;
 const subscribers = new Map<string, number>();

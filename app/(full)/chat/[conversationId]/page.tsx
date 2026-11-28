@@ -5,6 +5,7 @@ import { ChatRoom } from "@/components/chat/chat-room";
 import { conversationIdSchema } from "@/lib/validation/chat";
 import { getCurrentUser } from "@/server/auth";
 import { getConversationAccess, getUserSummary, listMessages } from "@/server/chat/repository";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Conversación" };
 
@@ -48,6 +49,7 @@ function RoomSkeleton() {
 export default function ConversacionPage({ params }: { params: Promise<{ conversationId: string }> }) {
   return (
     <main className="flex flex-1 flex-col">
+      <FreshnessStamp />
       <Suspense fallback={<RoomSkeleton />}>
         <Room params={params} />
       </Suspense>

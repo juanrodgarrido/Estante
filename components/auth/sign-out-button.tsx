@@ -1,20 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
 
   async function onClick() {
     setPending(true);
     await authClient.signOut();
-    router.replace("/login");
-    router.refresh();
+    // Recarga completa: borra la caché del router (también la privada), las pantallas que
+    // <Activity> conserva y las suscripciones de Pusher. No puede quedar nada de esta cuenta.
+    window.location.replace("/login");
   }
 
   return (

@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { Users } from "lucide-react";
-import { getOptionalUser } from "@/server/auth";
-import { countPendingIncoming } from "@/server/friends/repository";
+import { loadPendingRequests } from "@/server/screens/profile";
 
 const iconLink =
   "relative flex size-11 items-center justify-center rounded-full transition-colors hover:bg-muted active:scale-95";
 
 /** Icono de Amistades con el número de solicitudes pendientes. */
 export async function FriendsLink() {
-  const user = await getOptionalUser();
-  const pending = user ? await countPendingIncoming(user.id) : 0;
+  const pending = await loadPendingRequests();
   return (
     <Link
       href="/amigos"

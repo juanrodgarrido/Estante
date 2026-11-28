@@ -23,6 +23,7 @@ import {
 import { getCurrentUser } from "@/server/auth";
 import { syncGoalCompletion } from "@/server/goals/repository";
 import { getUserBooks, type UserBookDoc } from "./repository";
+import { notifySocialChange } from "@/server/realtime/notify";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -41,9 +42,10 @@ function invalid(error: z.ZodError): ActionResult {
   return { ok: false, error: error.issues[0]?.message ?? "Datos no válidos" };
 }
 
-/** Pasa la estantería a los datos nuevos en Inicio, Perfil y la ficha. */
-function refresh() {
+/** Pasa la estantería a los datos nuevos en Inicio, Perfil y la ficha, y avisa a mis amigos. */
+function refresh(userId: string) {
   revalidatePath("/", "layout");
+  notifySocialChange({ friendsOf: userId });
 }
 
 export async function setShelfStatusAction(input: unknown): Promise<ActionResult> {
@@ -143,7 +145,7 @@ export async function setShelfStatusAction(input: unknown): Promise<ActionResult
     console.error("setShelfStatusAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -169,7 +171,7 @@ export async function setRatingAction(input: unknown): Promise<ActionResult> {
     console.error("setRatingAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -206,7 +208,7 @@ export async function setReadDateAction(input: unknown): Promise<ActionResult> {
     console.error("setReadDateAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -232,7 +234,7 @@ export async function setProgressAction(input: unknown): Promise<ActionResult> {
     console.error("setProgressAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -253,7 +255,7 @@ export async function removeFromShelfAction(input: unknown): Promise<ActionResul
     console.error("removeFromShelfAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -291,7 +293,7 @@ export async function setReviewAction(input: unknown): Promise<ActionResult> {
     console.error("setReviewAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -311,6 +313,6 @@ export async function deleteReviewAction(input: unknown): Promise<ActionResult> 
     console.error("deleteReviewAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }

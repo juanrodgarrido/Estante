@@ -13,6 +13,7 @@ import { ShelfTabs } from "@/components/shelf/shelf-tabs";
 import { ProfileSkeleton } from "@/components/ui/skeletons";
 import { getCurrentUser } from "@/server/auth";
 import { getOtherProfile } from "@/server/profile/visibility";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Perfil de lector" };
 
@@ -72,6 +73,7 @@ async function OtherProfile({ params }: { params: Promise<{ username: string }> 
 export default function UsuarioPage({ params }: { params: Promise<{ username: string }> }) {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader title="Perfil" backHref="/amigos" />
       <Suspense fallback={<ProfileSkeleton />}>
         <OtherProfile params={params} />

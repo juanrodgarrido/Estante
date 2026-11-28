@@ -1,21 +1,12 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { getCurrentUser } from "@/server/auth";
-import { countShelf, listShelf } from "@/server/shelf/repository";
+import { loadReadingNow } from "@/server/screens/home";
 import { CoverRow } from "./cover-row";
 import { ReadingCard } from "./reading-card";
 
-const ROW_LIMIT = 12;
-
 /** Inicio: «Leyendo ahora» con progreso, y filas de Pendientes y Leídos recientes. */
 export async function ReadingNow() {
-  const user = await getCurrentUser();
-  const [counts, reading, want, read] = await Promise.all([
-    countShelf(user.id),
-    listShelf(user.id, "reading"),
-    listShelf(user.id, "want", ROW_LIMIT),
-    listShelf(user.id, "read", ROW_LIMIT),
-  ]);
+  const { counts, reading, want, read } = await loadReadingNow();
 
   return (
     <>

@@ -5,7 +5,7 @@ import type { ConversationListItem } from "@/types/chat";
 import { ConversationLink } from "./conversation-link";
 
 /** Lista de conversaciones: avatar, nombre, extracto, hora y punto de no leído. */
-export function ConversationList({ items, me }: { items: ConversationListItem[]; me: string }) {
+export function ConversationList({ items, me, now }: { items: ConversationListItem[]; me: string; now: number }) {
   return (
     <ul className="divide-y divide-border px-gutter">
       {items.map((item) => {
@@ -27,7 +27,7 @@ export function ConversationList({ items, me }: { items: ConversationListItem[];
                       item.unread ? "font-semibold text-primary" : "text-muted-foreground",
                     )}
                   >
-                    {listTime(item.lastMessage.createdAt)}
+                    {listTime(item.lastMessage.createdAt, new Date(now))}
                   </time>
                 </span>
                 <span className="mt-0.5 flex items-center justify-between gap-3">

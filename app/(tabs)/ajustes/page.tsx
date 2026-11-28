@@ -7,6 +7,7 @@ import { ChangePasswordForm } from "@/components/profile/change-password-form";
 import { EditProfileForm } from "@/components/profile/edit-profile-form";
 import { FormSkeleton } from "@/components/ui/skeletons";
 import { getCurrentUser } from "@/server/auth";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Ajustes" };
 
@@ -32,6 +33,7 @@ async function Settings() {
 export default function AjustesPage() {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader title="Ajustes" backHref="/perfil" />
       <Suspense fallback={<FormSkeleton />}>
         <Settings />

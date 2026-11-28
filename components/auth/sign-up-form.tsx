@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/auth/field";
@@ -12,7 +11,6 @@ import { fieldErrors, signUpSchema, type FieldErrors } from "@/lib/validation/au
 type Name = "name" | "username" | "email" | "password";
 
 export function SignUpForm() {
-  const router = useRouter();
   const [errors, setErrors] = useState<FieldErrors<Name>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -50,8 +48,8 @@ export function SignUpForm() {
       setPending(false);
       return;
     }
-    router.replace("/");
-    router.refresh();
+    // Recarga completa: no puede quedar en memoria nada de una sesión anterior.
+    window.location.replace("/");
   }
 
   return (

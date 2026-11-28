@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   experimental: {
     // Navegaciones y Server Actions esperan a que vuelva la red en vez de fallar.
     useOffline: true,
+    // Volver a una página ya vista reutiliza su RSC durante 5 min (mismo `stale` que el perfil
+    // `default`); `KeepFresh` la pone al día por detrás y las acciones vacían la caché del cliente.
+    staleTimes: { dynamic: 300 },
   },
   async headers() {
     return [

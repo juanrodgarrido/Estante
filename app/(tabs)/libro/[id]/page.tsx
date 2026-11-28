@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ScreenHeader } from "@/components/app-shell/screen-header";
 import { BookDetail, BookDetailSkeleton } from "@/components/books/book-detail";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Libro" };
 
@@ -14,6 +15,7 @@ async function BookContent({ params }: { params: Promise<{ id: string }> }) {
 export default function LibroPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader title="Libro" backHref="/buscar" historyBack />
       <Suspense fallback={<BookDetailSkeleton />}>
         <BookContent params={params} />

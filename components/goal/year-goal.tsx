@@ -1,24 +1,10 @@
-import { paceDelta } from "@/lib/goal";
-import { getCurrentUser } from "@/server/auth";
-import { getGoalProgress } from "@/server/goals/repository";
+import { loadYearGoal } from "@/server/screens/home";
 import { GoalCard } from "./goal-card";
 
 /** Inicio: tarjeta del reto anual (o invitación a fijarlo). */
 export async function YearGoal() {
-  const user = await getCurrentUser();
-  const progress = await getGoalProgress(user.id);
-  const now = new Date(); // tras la sesión (dinámica): no se congela en el build
-  const year = progress?.year ?? now.getUTCFullYear();
-  return (
-    <GoalCard
-      year={year}
-      goal={
-        progress
-          ? { target: progress.target, read: progress.read, delta: paceDelta(progress.read, progress.target, now) }
-          : null
-      }
-    />
-  );
+  const { year, goal } = await loadYearGoal();
+  return <GoalCard year={year} goal={goal} />;
 }
 
 export function YearGoalSkeleton() {

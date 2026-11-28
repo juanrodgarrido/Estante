@@ -5,6 +5,7 @@ import { ObjectId } from "mongodb";
 import { setGoalSchema } from "@/lib/validation/goal";
 import { getCurrentUser } from "@/server/auth";
 import { currentGoalYear, getReadingGoals, syncGoalCompletion } from "./repository";
+import { notifySocialChange } from "@/server/realtime/notify";
 
 export type GoalActionResult = { ok: true } | { ok: false; error: string };
 
@@ -28,5 +29,6 @@ export async function setReadingGoalAction(input: unknown): Promise<GoalActionRe
     return { ok: false, error: "No se ha podido guardar el objetivo. Inténtalo de nuevo." };
   }
   revalidatePath("/", "layout");
+  notifySocialChange({ friendsOf: user.id });
   return { ok: true };
 }

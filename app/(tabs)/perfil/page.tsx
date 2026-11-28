@@ -9,12 +9,10 @@ import { GoalSummary, PastGoals } from "@/components/goal/goal-summary";
 import { ProfileHeader } from "@/components/profile/profile-header";
 import { ProfileStatsGrid } from "@/components/profile/profile-stats";
 import { ShelfTabs } from "@/components/shelf/shelf-tabs";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 import { ProfileSkeleton } from "@/components/ui/skeletons";
-import { getCurrentUser } from "@/server/auth";
-import { getGoalProgress, listPastGoals } from "@/server/goals/repository";
-import { getProfileStats } from "@/server/profile/repository";
-import { listShelf } from "@/server/shelf/repository";
-import type { ShelfStatus } from "@/types/shelf";
+import { loadProfile } from "@/server/screens/profile";
+import type { ShelfEntry, ShelfStatus } from "@/types/shelf";
 
 export const metadata: Metadata = { title: "Perfil" };
 
@@ -23,16 +21,17 @@ const iconLink =
 
 const TAB_PARAM: Record<string, ShelfStatus> = { leyendo: "reading", pendientes: "want", leidos: "read" };
 
-async function Profile({ searchParams }: { searchParams: Promise<{ estante?: string | string[] }> }) {
-  const user = await getCurrentUser();
+type SearchParams = Promise<{ estante?: string | string[] }>;
+
+/** Solo esta parte depende de `?estante=`: el resto del perfil entra en el App Shell precargado. */
+async function ShelfTabsFromParams({ entries, searchParams }: { entries: ShelfEntry[]; searchParams: SearchParams }) {
   const { estante } = await searchParams;
   const initialTab = (typeof estante === "string" && TAB_PARAM[estante]) || "reading";
-  const [entries, stats, goal, pastGoals] = await Promise.all([
-    listShelf(user.id),
-    getProfileStats(user.id),
-    getGoalProgress(user.id),
-    listPastGoals(user.id),
-  ]);
+  return <ShelfTabs key={initialTab} entries={entries} initialTab={initialTab} />;
+}
+
+async function Profile({ searchParams }: { searchParams: SearchParams }) {
+  const { user, entries, stats, goal, pastGoals } = await loadProfile();
   return (
     <>
       <ProfileHeader user={user} />
@@ -46,16 +45,19 @@ async function Profile({ searchParams }: { searchParams: Promise<{ estante?: str
           action={{ href: "/buscar", label: "Añadir mi primer libro" }}
         />
       ) : (
-        <ShelfTabs key={initialTab} entries={entries} initialTab={initialTab} />
+        <Suspense fallback={<ShelfTabs key="reading" entries={entries} initialTab="reading" />}>
+          <ShelfTabsFromParams entries={entries} searchParams={searchParams} />
+        </Suspense>
       )}
       <PastGoals goals={pastGoals} />
     </>
   );
 }
 
-export default function PerfilPage({ searchParams }: { searchParams: Promise<{ estante?: string | string[] }> }) {
+export default function PerfilPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader
         title="Perfil"
         action={

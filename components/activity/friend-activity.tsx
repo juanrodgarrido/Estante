@@ -1,13 +1,11 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { getCurrentUser } from "@/server/auth";
-import { listFriendActivity } from "@/server/activity/repository";
+import { loadFriendActivity } from "@/server/screens/home";
 import { ActivityFeed } from "./activity-feed";
 
 /** Inicio: «Actividad de amigos». */
 export async function FriendActivity() {
-  const user = await getCurrentUser();
-  const page = await listFriendActivity(user.id);
+  const page = await loadFriendActivity();
 
   return (
     <section aria-labelledby="actividad-amigos" className="px-gutter pb-6">

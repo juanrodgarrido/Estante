@@ -7,13 +7,16 @@ import { getCurrentUser } from "@/server/auth";
 import { getUsersCollection } from "@/server/profile/repository";
 import type { Relation } from "@/types/friends";
 import { getFriendships, pairKeyOf } from "./repository";
+import { notifySocialChange } from "@/server/realtime/notify";
 
 export type FriendActionResult = { ok: true; relation: Relation } | { ok: false; error: string };
 
 const GENERIC_ERROR = "No se ha podido completar la acción. Inténtalo de nuevo.";
 
-function refresh() {
+/** Mis pantallas al día y aviso a la otra persona (badge de solicitudes, actividad del amigo nuevo…). */
+function refresh(otherId: string) {
   revalidatePath("/", "layout");
+  notifySocialChange({ userIds: [otherId] });
 }
 
 function parseTarget(input: unknown, meId: string): { ok: true; userId: string } | { ok: false; error: string } {
@@ -52,10 +55,10 @@ export async function sendFriendRequestAction(input: unknown): Promise<FriendAct
       // La otra persona ya me la había enviado: se acepta directamente.
       if (existing.status === "pending" && existing.requesterId.equals(otherId)) {
         await acceptPending(otherId, meId);
-        refresh();
+        refresh(target.userId);
         return { ok: true, relation: "friends" };
       }
-      refresh();
+      refresh(target.userId);
       return { ok: true, relation: existing.status === "accepted" ? "friends" : "outgoing" };
     }
 
@@ -74,17 +77,17 @@ export async function sendFriendRequestAction(input: unknown): Promise<FriendAct
       const raced = await friendships.findOne({ pairKey });
       if (raced?.status === "pending" && raced.requesterId.equals(otherId)) {
         await acceptPending(otherId, meId);
-        refresh();
+        refresh(target.userId);
         return { ok: true, relation: "friends" };
       }
-      refresh();
+      refresh(target.userId);
       return { ok: true, relation: raced?.status === "accepted" ? "friends" : "outgoing" };
     }
   } catch (error) {
     console.error("sendFriendRequestAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(target.userId);
   return { ok: true, relation: "outgoing" };
 }
 
@@ -100,7 +103,7 @@ export async function acceptFriendRequestAction(input: unknown): Promise<FriendA
     console.error("acceptFriendRequestAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(target.userId);
   return { ok: true, relation: "friends" };
 }
 
@@ -120,7 +123,7 @@ export async function declineFriendRequestAction(input: unknown): Promise<Friend
     console.error("declineFriendRequestAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(target.userId);
   return { ok: true, relation: "none" };
 }
 
@@ -140,7 +143,7 @@ export async function cancelFriendRequestAction(input: unknown): Promise<FriendA
     console.error("cancelFriendRequestAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(target.userId);
   return { ok: true, relation: "none" };
 }
 
@@ -158,6 +161,6 @@ export async function removeFriendAction(input: unknown): Promise<FriendActionRe
     console.error("removeFriendAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(target.userId);
   return { ok: true, relation: "none" };
 }

@@ -8,6 +8,7 @@ import { UserRow } from "@/components/friends/user-row";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { getCurrentUser } from "@/server/auth";
 import { listFriends } from "@/server/friends/repository";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Nueva conversación" };
 
@@ -36,6 +37,7 @@ async function Friends() {
 export default function NuevaConversacionPage() {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader title="Nueva conversación" eyebrow="Tus amistades" backHref="/chat" />
       <Suspense fallback={<RowsSkeleton />}>
         <Friends />

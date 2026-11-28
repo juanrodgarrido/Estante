@@ -5,13 +5,16 @@ import { Binary, ObjectId } from "mongodb";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES, profileSchema } from "@/lib/validation/profile";
 import { getCurrentUser } from "@/server/auth";
 import { getAvatars, getUsersCollection } from "./repository";
+import { notifySocialChange } from "@/server/realtime/notify";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const GENERIC_ERROR = "No se ha podido guardar el cambio. Inténtalo de nuevo.";
 
-function refresh() {
+/** Mis datos nuevos en todas las pantallas; mis amigos ven el nombre, avatar y bio nuevos. */
+function refresh(userId: string) {
   revalidatePath("/", "layout");
+  notifySocialChange({ friendsOf: userId });
 }
 
 export async function updateProfileAction(input: unknown): Promise<ActionResult> {
@@ -29,7 +32,7 @@ export async function updateProfileAction(input: unknown): Promise<ActionResult>
     console.error("updateProfileAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -69,7 +72,7 @@ export async function updateAvatarAction(formData: FormData): Promise<ActionResu
     console.error("updateAvatarAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }
 
@@ -83,6 +86,6 @@ export async function removeAvatarAction(): Promise<ActionResult> {
     console.error("removeAvatarAction", error);
     return { ok: false, error: GENERIC_ERROR };
   }
-  refresh();
+  refresh(user.id);
   return { ok: true };
 }

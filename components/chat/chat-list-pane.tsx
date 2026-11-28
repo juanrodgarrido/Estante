@@ -4,8 +4,7 @@ import { MessageCircle, SquarePen } from "lucide-react";
 import { ScreenHeader } from "@/components/app-shell/screen-header";
 import { EmptyState } from "@/components/empty-state";
 import { RowsSkeleton } from "@/components/ui/skeletons";
-import { getCurrentUser } from "@/server/auth";
-import { listConversations } from "@/server/chat/repository";
+import { loadConversations } from "@/server/screens/chat";
 import { ConversationList } from "./conversation-list";
 import { LiveRefresh } from "./live-refresh";
 
@@ -14,11 +13,10 @@ export const CHAT_LIST_PANE =
   "md:fixed md:inset-y-0 md:left-[calc(var(--safe-left)+var(--rail-w))] md:z-30 md:w-chatlist md:overflow-y-auto md:overscroll-contain md:border-r md:border-border";
 
 async function Conversations({ media }: { media?: string }) {
-  const me = await getCurrentUser();
-  const items = await listConversations(me.id);
+  const { me, items, version, now } = await loadConversations();
   return (
     <>
-      <LiveRefresh userId={me.id} media={media} />
+      <LiveRefresh userId={me} version={version} media={media} />
       {items.length === 0 ? (
         <EmptyState
           icon={MessageCircle}
@@ -27,7 +25,7 @@ async function Conversations({ media }: { media?: string }) {
           action={{ href: "/chat/nueva", label: "Nueva conversación" }}
         />
       ) : (
-        <ConversationList items={items} me={me.id} />
+        <ConversationList items={items} me={me} now={now} />
       )}
     </>
   );

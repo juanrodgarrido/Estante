@@ -10,6 +10,7 @@ import { RowsSkeleton } from "@/components/ui/skeletons";
 import { getCurrentUser } from "@/server/auth";
 import { listFriends, listIncoming, listOutgoing } from "@/server/friends/repository";
 import type { UserSummary } from "@/types/friends";
+import { FreshnessStamp } from "@/components/app-shell/freshness-stamp";
 
 export const metadata: Metadata = { title: "Amistades" };
 
@@ -77,6 +78,7 @@ async function Lists() {
 export default function AmigosPage() {
   return (
     <>
+      <FreshnessStamp />
       <ScreenHeader title="Amistades" backHref="/perfil" />
       <UserSearch />
       <Suspense fallback={<RowsSkeleton />}>
