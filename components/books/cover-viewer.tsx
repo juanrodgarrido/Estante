@@ -11,6 +11,9 @@ type Transform = { scale: number; x: number; y: number };
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
+/** Una imagen pequeña no se estira más de esto sobre su tamaño real (píxeles de la imagen). */
+const MAX_UPSCALE = 2;
+const MARGIN = 16;
 const IDENTITY: Transform = { scale: 1, x: 0, y: 0 };
 
 type Point = { x: number; y: number };
@@ -45,6 +48,8 @@ function Viewer({ title, coverUrl, onClose }: { title: string; coverUrl: string;
   const pinchStart = useRef<{ distance: number; transform: Transform } | null>(null);
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -52,12 +57,25 @@ function Viewer({ title, coverUrl, onClose }: { title: string; coverUrl: string;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
+    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
     return () => {
       document.body.style.overflow = previous;
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
     };
   }, [onClose]);
+
+  // Cabe en la pantalla, pero sin pasar del doble de su tamaño real: una imagen pequeña
+  // se ve centrada y nítida en vez de estirada. Hasta que carga, ocupa todo el escenario.
+  const fit = natural
+    ? Math.min(
+        (viewport.width - MARGIN * 2) / natural.width,
+        (viewport.height - MARGIN * 2) / natural.height,
+        MAX_UPSCALE,
+      )
+    : null;
 
   /** Mantiene la imagen dentro de la pantalla: sin hueco al arrastrar con zoom. */
   function bounded(next: Transform): Transform {
@@ -154,17 +172,28 @@ function Viewer({ title, coverUrl, onClose }: { title: string; coverUrl: string;
         onPointerCancel={onPointerCancel}
       >
         <div
-          className="relative size-full will-change-transform"
+          className="flex size-full items-center justify-center will-change-transform"
           style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})` }}
         >
-          <Image
-            src={coverUrl}
-            alt={`Portada de ${title}`}
-            fill
-            sizes="100vw"
-            draggable={false}
-            className="object-contain p-4"
-          />
+          <div
+            className="relative"
+            style={natural && fit ? { width: natural.width * fit, height: natural.height * fit } : { width: "100%", height: "100%" }}
+          >
+            {/* Sin optimizar: se pide la imagen original (la mejor que hay), sin la versión reducida de la ficha. */}
+            <Image
+              src={coverUrl}
+              alt={`Portada de ${title}`}
+              fill
+              unoptimized
+              sizes="100vw"
+              draggable={false}
+              className="object-contain"
+              onLoad={(event) => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                if (naturalWidth > 0) setNatural({ width: naturalWidth, height: naturalHeight });
+              }}
+            />
+          </div>
         </div>
       </div>
       <button

@@ -97,7 +97,7 @@ export function ShelfTabs({ entries, initialTab = "reading", ownerName }: ShelfT
                         title={entry.title}
                         author={entry.authors[0]}
                         coverUrl={entry.coverUrl}
-                        sizes="(min-width: 768px) 140px, (min-width: 640px) 180px, 33vw"
+                        sizes="(min-width: 768px) 140px, calc((100vw - 4.5rem) / 3)"
                         className="w-full"
                       />
                       {entry.status === "read" && entry.hasReview ? <ReviewMark /> : null}

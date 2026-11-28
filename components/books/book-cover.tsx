@@ -30,8 +30,11 @@ function toneFor(title: string): string {
 /** Portada 2:3 con `next/image`; si no hay imagen (o falla), una cubierta tipográfica. */
 export function BookCover({ title, author, coverUrl, size = "sm", sizes, className }: BookCoverProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [landscapeUrl, setLandscapeUrl] = useState<string | null>(null);
   const showImage = coverUrl && failedUrl !== coverUrl;
   const large = size === "lg";
+  // Una imagen apaisada no se recorta para llenar la portada: se ve entera sobre el fondo.
+  const landscape = landscapeUrl === coverUrl;
 
   return (
     <div
@@ -48,7 +51,11 @@ export function BookCover({ title, author, coverUrl, size = "sm", sizes, classNa
           fill
           sizes={sizes ?? (large ? "192px" : "64px")}
           preload={large}
-          className="object-cover"
+          className={landscape ? "object-contain" : "object-cover"}
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth > naturalHeight) setLandscapeUrl(coverUrl);
+          }}
           onError={() => setFailedUrl(coverUrl)}
         />
       ) : (

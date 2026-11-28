@@ -16,6 +16,11 @@ export type NormalizedBook = {
   description?: string;
   coverUrl?: string;
   coverSource?: CoverSource;
+  /** Medidas reales de la portada (px), si se han medido al guardar el libro. */
+  coverWidth?: number;
+  coverHeight?: number;
+  /** Idioma de la edición de la portada, si se conoce. */
+  coverLanguage?: string;
   pageCount?: number;
   publishedDate?: string;
   isbn13?: string;

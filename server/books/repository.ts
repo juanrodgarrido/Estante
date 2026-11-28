@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import type { Book, BookSearchItem, BookSource, NormalizedBook } from "@/types/book";
 import { googleBooks } from "./google";
 import { openLibrary } from "./openlibrary";
-import { coverPatch, findFallbackCover, needsCoverCheck } from "./cover-fallback";
+import { coverPatch, isGoodStoredCover, needsCoverCheck, resolveCover, type CoverQuery } from "./cover-fallback";
 import type { BookProvider } from "./types";
 
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -58,8 +58,8 @@ function providerFor(source: BookSource): BookProvider {
   return source === "google" ? googleBooks : openLibrary;
 }
 
-function lookupCover(book: NormalizedBook) {
-  return findFallbackCover(book, { deadline: Date.now() + COVER_BUDGET_MS });
+function lookupCover(book: CoverQuery) {
+  return resolveCover(book, { deadline: Date.now() + COVER_BUDGET_MS });
 }
 
 /** Busca portada de respaldo para un libro ya guardado y anota el resultado. Nunca rompe la ficha. */
@@ -150,19 +150,39 @@ export async function getBook(id: string): Promise<Book | null> {
   if (!fresh) return null;
 
   const fetchedAt = new Date();
-  // Si el proveedor ya no trae portada pero teníamos una (quizá de respaldo), se conserva.
-  const merged: NormalizedBook & { coverCheckedAt?: Date } =
-    !fresh.coverUrl && cached?.coverUrl ? { ...fresh, coverUrl: cached.coverUrl, coverSource: cached.coverSource } : fresh;
+  const merged: NormalizedBook & { coverCheckedAt?: Date } = { ...fresh };
+  // Portada candidata: la del proveedor o, si ya no trae ninguna, la que teníamos (quizá de respaldo).
+  const current = fresh.coverUrl
+    ? { url: fresh.coverUrl, source: fresh.coverSource ?? fresh.source }
+    : cached?.coverUrl
+      ? { url: cached.coverUrl, source: cached.coverSource ?? cached.source, language: cached.coverLanguage }
+      : undefined;
   const unsetKeys: string[] = [];
-  if (merged.coverUrl) {
-    unsetKeys.push("coverCheckedAt");
-  } else if (needsCoverCheck({ coverCheckedAt: cached?.coverCheckedAt })) {
-    const patch = coverPatch(await lookupCover(merged));
+  const unchanged = !!current && cached?.coverUrl === current.url;
+  // Al guardar se mide la portada y, si no es suficiente (pequeña, apaisada, de otro idioma), se busca otra.
+  const check = current ? !(unchanged && isGoodStoredCover(cached)) : needsCoverCheck({ coverCheckedAt: cached?.coverCheckedAt });
+  if (check) {
+    const lookup = await lookupCover({ ...merged, current });
+    // Si no se ha podido medir la actual (red), se conserva tal cual en vez de descartarla.
+    const keepCurrent = !!current && !lookup.found && lookup.failed.includes("own");
+    if (!lookup.found && !keepCurrent) {
+      delete merged.coverUrl;
+      delete merged.coverSource;
+    } else if (keepCurrent) {
+      merged.coverUrl = current.url;
+      merged.coverSource = current.source;
+    }
+    const patch = coverPatch(lookup, { keepCurrent });
     Object.assign(merged, patch.set);
     unsetKeys.push(...patch.unset);
+  } else if (unchanged && cached) {
+    // Sin cambios: se conservan las medidas guardadas.
+    for (const key of ["coverSource", "coverWidth", "coverHeight", "coverLanguage"] as const) {
+      if (cached[key] !== undefined) Object.assign(merged, { [key]: cached[key] });
+    }
   }
   // Los campos opcionales ausentes se quitan para no dejar datos viejos.
-  const optional = ["subtitle", "description", "coverUrl", "coverSource", "pageCount", "publishedDate", "isbn13", "isbn10", "categories", "language"] as const;
+  const optional = ["subtitle", "description", "coverUrl", "coverSource", "coverWidth", "coverHeight", "coverLanguage", "pageCount", "publishedDate", "isbn13", "isbn10", "categories", "language"] as const;
   const unset = Object.fromEntries(
     [...optional.filter((key) => merged[key] === undefined), ...unsetKeys.filter((key) => !(key in merged))].map(
       (key) => [key, 1 as const],
