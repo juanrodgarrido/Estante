@@ -122,12 +122,18 @@ export const googleBooks: BookProvider = {
   name: "google",
   isEnabled: () => apiKey() !== undefined,
 
-  async search(query: string, { page, preferSpanish }: SearchOptions) {
-    if (preferSpanish) {
-      const spanish = await searchOnce(query, page, "es");
-      if (spanish.items.length > 0 || page > 0) return spanish;
-    }
-    return searchOnce(query, page);
+  /**
+   * Pide a la vez los resultados en español (`langRestrict=es`) y los generales y
+   * los junta (español primero; `arrange` reordena después). Google ordena los
+   * generales según desde dónde llega la petición: desde las funciones de Vercel
+   * (París) «geronimo stilton» devolvía ediciones italianas aunque haya españolas.
+   * Si una de las dos peticiones falla se usa la otra.
+   */
+  async search(query: string, { page }: SearchOptions) {
+    const [spanish, general] = await Promise.allSettled([searchOnce(query, page, "es"), searchOnce(query, page)]);
+    const ok = [spanish, general].flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    if (ok.length === 0) throw (spanish as PromiseRejectedResult).reason;
+    return { items: ok.flatMap((result) => result.items), hasMore: ok.some((result) => result.hasMore) };
   },
 
   async getById(sourceId: string) {

@@ -144,8 +144,9 @@ export async function searchBooks(query: string, page: number): Promise<BookSear
     }
     throw new Error("Ningún proveedor de libros ha respondido");
   }
-  // Resultado del respaldo: vida corta para volver a probar con Google pronto.
-  cacheLife("hours");
+  // Resultado del respaldo (Google ha fallado o no ha encontrado nada). Se revalida al minuto para
+  // volver a Google en cuanto responda; antes duraba horas y un fallo puntual se quedaba pegado.
+  cacheLife("minutes");
   return {
     items: arrange(fallback.items, query),
     hasMore: fallback.hasMore,
