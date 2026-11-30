@@ -85,10 +85,11 @@ export function SearchScreen() {
     setLoadingMore(true);
     try {
       const result = await fetchPage(query, current.page + 1, controller.signal);
-      const known = new Set(current.items.map((item) => item.id));
+      // Una edición ya mostrada en otra página no se repite (mismo id o mismo grupo de ediciones).
+      const known = new Set(current.items.flatMap((item) => [item.id, item.editionKey ?? item.id]));
       setOutcome({
         key,
-        items: [...current.items, ...result.items.filter((item) => !known.has(item.id))],
+        items: [...current.items, ...result.items.filter((item) => !known.has(item.id) && !known.has(item.editionKey ?? item.id))],
         hasMore: result.hasMore,
         page: current.page + 1,
       });

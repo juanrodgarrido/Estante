@@ -45,6 +45,10 @@ export type BookSearchItem = {
   year?: string;
   coverUrl?: string;
   language?: string;
+  /** `false` si el proveedor confirma que no trae descripción (fichas de catálogo de Google). */
+  hasDescription?: boolean;
+  /** Mismo título, autor e idioma: la búsqueda muestra una sola edición de cada grupo. */
+  editionKey?: string;
 };
 
 export type BookSearchPage = {

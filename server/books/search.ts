@@ -7,43 +7,96 @@ import { foldText as fold } from "./normalize";
 import { openLibrary } from "./openlibrary";
 import type { BookProvider, ProviderSearchResult } from "./types";
 
-/** 0: el título es la búsqueda; 1: empieza por ella; 2: el resto. */
-function matchRank(title: string, query: string): number {
-  const t = fold(title);
-  const q = fold(query);
-  if (!q) return 2;
-  if (t === q) return 0;
-  return t.startsWith(`${q} `) ? 1 : 2;
+/** Palabras gramaticales que no cuentan al comparar títulos (español e inglés). */
+const STOPWORDS = new Set([...SPANISH_STOPWORDS, "the", "of", "a", "an", "and", "by", "in", "on", "to"]);
+
+function words(text: string): string[] {
+  return fold(text).split(" ").filter(Boolean);
+}
+
+/** Palabras de la búsqueda que cuentan: sin las gramaticales (salvo que no quede ninguna). */
+function queryWords(query: string): string[] {
+  const all = words(query);
+  const meaningful = all.filter((word) => !STOPWORDS.has(word));
+  return meaningful.length > 0 ? meaningful : all;
+}
+
+/** La última palabra de la búsqueda puede estar a medio escribir: basta con que sea el principio. */
+function matches(candidate: string, wanted: readonly string[]): boolean {
+  return wanted.some((word, index) => candidate === word || (index === wanted.length - 1 && candidate.startsWith(word)));
+}
+
+type Ranked = {
+  item: BookSearchItem;
+  index: number;
+  /** 0: todas las palabras de la búsqueda están en el título o el autor; 1: no. */
+  relevance: number;
+  /** 0: el título no tiene más palabras que las buscadas (es «el» libro); 1: tiene más. */
+  exact: number;
+};
+
+function rank(item: BookSearchItem, index: number, wanted: readonly string[]): Ranked {
+  const title = words(item.title).filter((word) => !STOPWORDS.has(word));
+  const pool = [...title, ...words(item.authors.join(" "))];
+  const last = wanted.length - 1;
+  const found = wanted.every((word, i) => pool.some((candidate) => candidate === word || (i === last && candidate.startsWith(word))));
+  const extra = title.filter((word) => !matches(word, wanted)).length;
+  return { item, index, relevance: wanted.length === 0 || found ? 0 : 1, exact: extra === 0 ? 0 : 1 };
+}
+
+/** 0: con portada y descripción; 1: le falta una; 2: ficha de catálogo vacía. */
+function completeness(item: BookSearchItem): number {
+  return (item.coverUrl ? 0 : 1) + (item.hasDescription === false ? 1 : 0);
+}
+
+/** 0: español; 1: idioma desconocido; 2: otro. La app es para lectores en español. */
+function languageRank(item: BookSearchItem): number {
+  return item.language === "es" ? 0 : item.language ? 2 : 1;
 }
 
 /**
- * Quita duplicados por id y reordena sin alterar el orden relativo del
- * proveedor: antes los libros en español (si la búsqueda lo está) y, dentro de
- * cada grupo, los títulos que coinciden con lo buscado.
+ * Misma obra, autor e idioma = otra edición del mismo libro. El título se
+ * normaliza sin lo que va entre paréntesis («(edición ilustrada)», «(TD)»…) y
+ * del autor basta el apellido («J. R. R. Tolkien» y «John Ronald Reuel Tolkien»).
  */
-function arrange(items: BookSearchItem[], query: string, preferSpanish: boolean): BookSearchItem[] {
-  const unique = [...new Map(items.map((item) => [item.id, item])).values()];
-  const queryWords = fold(query)
-    .split(" ")
-    .filter((word) => word.length > 2 && !SPANISH_STOPWORDS.has(word));
-  // El idioma solo desempata entre títulos que comparten alguna palabra con la
-  // búsqueda: un libro en español sin relación no debe adelantar al correcto.
-  const related = (title: string) => {
-    if (queryWords.length === 0) return true;
-    const words = new Set(fold(title).split(" "));
-    return queryWords.some((word) => words.has(word));
-  };
-  const language = (item: BookSearchItem) =>
-    preferSpanish && item.language !== "es" && related(item.title) ? 1 : 0;
-  return unique
-    .map((item, index) => ({ item, index }))
+function editionKey(item: BookSearchItem): string {
+  const surname = words(item.authors[0] ?? "").at(-1) ?? "";
+  return `${fold(item.title)}|${surname}|${item.language ?? "?"}`;
+}
+
+/**
+ * Ordena los resultados y agrupa ediciones:
+ * 1. Relevancia: todas las palabras de la búsqueda en el título o el autor
+ *    («carrie stephen king»); los tomos de una saga también cuentan.
+ * 2. Ficha completa (portada y descripción) antes que incompleta: Google tiene
+ *    muchas fichas de catálogo vacías que, si no, adelantan a las ediciones buenas.
+ * 3. Título exacto (sin más palabras que las buscadas) antes que el resto:
+ *    «Dune» antes que «Herejes de Dune», «Carrie» antes que sus análisis.
+ * 4. Idioma: español, desconocido, otros. La app es para lectores en español.
+ * 5. Orden del proveedor, que ya refleja la popularidad.
+ * De cada grupo de ediciones (mismo título, autor e idioma) queda solo la
+ * primera tras ordenar, que es la más completa.
+ */
+function arrange(items: BookSearchItem[], query: string): BookSearchItem[] {
+  const wanted = queryWords(query);
+  const seen = new Set<string>();
+  return items
+    .map((item, index) => rank(item, index, wanted))
     .sort(
       (a, b) =>
-        language(a.item) - language(b.item) ||
-        matchRank(a.item.title, query) - matchRank(b.item.title, query) ||
+        a.relevance - b.relevance ||
+        completeness(a.item) - completeness(b.item) ||
+        a.exact - b.exact ||
+        languageRank(a.item) - languageRank(b.item) ||
         a.index - b.index,
     )
-    .map(({ item }) => item);
+    .flatMap(({ item }) => {
+      const key = editionKey(item);
+      if (seen.has(item.id) || seen.has(key)) return [];
+      seen.add(item.id);
+      seen.add(key);
+      return [{ ...item, editionKey: key }];
+    });
 }
 
 async function tryProvider(
@@ -76,7 +129,7 @@ export async function searchBooks(query: string, page: number): Promise<BookSear
   if (google && google.items.length > 0) {
     cacheLife("days");
     return {
-      items: arrange(google.items, query, preferSpanish),
+      items: arrange(google.items, query),
       hasMore: google.hasMore,
       provider: "google",
     };
@@ -94,7 +147,7 @@ export async function searchBooks(query: string, page: number): Promise<BookSear
   // Resultado del respaldo: vida corta para volver a probar con Google pronto.
   cacheLife("hours");
   return {
-    items: arrange(fallback.items, query, preferSpanish),
+    items: arrange(fallback.items, query),
     hasMore: fallback.hasMore,
     provider: "openlibrary",
   };

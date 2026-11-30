@@ -81,6 +81,7 @@ function toItem(book: NormalizedBook): BookSearchItem {
     year: yearFrom(book.publishedDate),
     coverUrl: book.coverUrl,
     language: book.language,
+    hasDescription: book.description !== undefined,
   };
 }
 

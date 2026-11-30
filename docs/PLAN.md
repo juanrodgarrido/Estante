@@ -45,6 +45,7 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - Fuente de verdad: el script síncrono de `lib/theme.ts` (`themeScript`) en el `<head>` de `app/layout.tsx`. Pone `data-theme="light|dark"` en `<html>` (siempre el tema **efectivo**, también con «Sistema»), sigue a `prefers-color-scheme` en tiempo real y a `storage` (otras pestañas), y expone `window.__estanteTheme {get,set}` + el evento `estante:theme`. Sin parpadeo porque corre antes del primer pintado; `<html>` lleva `suppressHydrationWarning`.
 - CSS: la variante `dark` de Tailwind es `&:where([data-theme="dark"], [data-theme="dark"] *)` y los tokens oscuros están en `:root[data-theme="dark"]` (mismos valores que antes). Los colores no cambian.
 - `theme-color`: ya no está en `viewport`; el script crea y actualiza su propio `<meta name="theme-color">` con el color del tema elegido (`THEME_COLORS`). `statusBarStyle: "black"` y el manifest no se tocan (cambiarlos obliga a reinstalar la PWA).
+- Limitación conocida en iOS (PWA instalada): la barra de estado (hora e isla dinámica) lee `theme-color` al abrir la app y no se actualiza en vivo al cambiar de tema, aunque el script reemplace la meta. Se acepta: la página cambia al instante y la barra se corrige al cerrar y volver a abrir la app. Descartadas la recarga (no garantizada y rompe «sin recargar») y `black-translucent` (recorta la ventana, ver Sesión 1).
 - `ThemeSync` (`components/theme/theme-sync.tsx`) reaplica el tema en `useLayoutEffect`: en desarrollo Strict Mode borra los atributos de `<html>`. Sin JS el tema queda en claro.
 - Sin dependencias ni variables de entorno nuevas.
 
@@ -228,6 +229,14 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - **Lectura** (`deriveReadWhen` en `server/shelf/repository.ts`): con `finishedAt`, «year» si es del año actual (UTC) y «before» si no (un libro de «Este año» pasa a «Antes» solo al cambiar de año); sin `finishedAt`, «before» (también en datos antiguos sin fecha). Si el valor guardado fuera `"unknown"` (primera versión, sin commit), sigue contando como marcador de «añadido directo».
 - **Datos existentes sin tocar.** Ya leído, pasar de nuevo a Leído ya no pone `finishedAt = ahora` aunque no tuviera (antes sí).
 - **Sin probar con datos reales** (sin sesión de prueba): solo typecheck, lint y build. Comprobar añadir 5 libros como «Antes» (sin actividad, reto y «este año» igual, «leídos» +5) y Leyendo → Leído. Sin dependencias ni variables nuevas.
+
+### Decisión: orden de la búsqueda y agrupación de ediciones
+
+- **Problema**: Google Books tiene muchas **fichas de catálogo** (ids que suelen acabar en `ACAAJ`) sin portada ni descripción. Con el orden de la Sesión 4 (idioma → título igual a la búsqueda → empieza por ella), las que se llamaban exactamente «El señor de los anillos» subían por encima de las ediciones completas; además, «carrie stephen king» ponía antes los análisis del libro que el libro.
+- **Orden nuevo** (`arrange` en `server/books/search.ts`, todo con datos de la propia búsqueda, sin peticiones extra): (1) relevancia: todas las palabras de la búsqueda (sin las gramaticales en español e inglés; la última puede estar a medio escribir) están en el título o en el autor; los tomos de una saga cuentan; (2) ficha completa: portada y descripción antes que incompleta (`hasDescription`, nuevo en `BookSearchItem`, solo lo da Google); (3) título exacto (sin más palabras que las buscadas, ignorando lo que va entre paréntesis) antes que el resto, así «Dune» va antes que «Herejes de Dune» y «Carrie» antes que sus análisis; (4) idioma: español → desconocido → otros, **siempre**, no solo si la búsqueda parece en español (la petición a Google sigue usando `langRestrict=es` solo cuando lo parece); (5) orden de Google.
+- **Agrupación de ediciones**: mismo título normalizado + apellido del primer autor + idioma = una sola entrada, la primera tras ordenar (la más completa). `editionKey` viaja en cada resultado y `search-screen.tsx` lo usa para no repetir en «cargar más» una edición ya mostrada en otra página. Ediciones en distintos idiomas se muestran por separado.
+- Las portadas guardadas (`fillStoredCovers`) se añaden después de ordenar, fuera de la caché, así que no influyen en el orden.
+- Las búsquedas se cachean días (`"use cache: remote"`): una búsqueda ya hecha puede mantener el orden anterior hasta que caduque o hasta el siguiente despliegue.
 
 (Claude añade aquí las decisiones nuevas de cada sesión.)
 
