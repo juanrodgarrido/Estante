@@ -6,8 +6,8 @@ import { Loader2, Star, Trophy } from "lucide-react";
 import { BookCover } from "@/components/books/book-cover";
 import { Avatar } from "@/components/profile/avatar";
 import { Button } from "@/components/ui/button";
-import { relativeTime } from "@/lib/relative-time";
 import type { ActivityItem, ActivityPage } from "@/types/friends";
+import { RelativeTime } from "./relative-time";
 
 function Verb({ item }: { item: ActivityItem }) {
   if (item.type === "started") return <>empezó a leer</>;
@@ -51,9 +51,7 @@ function GoalRow({ item, goal }: { item: ActivityItem; goal: NonNullable<Activit
           </Link>{" "}
           ha cumplido su reto de {goal.target} {goal.target === 1 ? "libro" : "libros"} de {goal.year}
         </p>
-        <time dateTime={item.createdAt} suppressHydrationWarning className="text-sm text-muted-foreground">
-          {relativeTime(item.createdAt)}
-        </time>
+        <RelativeTime iso={item.createdAt} className="text-sm text-muted-foreground" />
       </div>
       <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-primary" aria-hidden>
         <Trophy className="size-5" />
@@ -89,9 +87,7 @@ function Row({ item }: { item: ActivityItem }) {
             «{item.excerpt}»
           </Link>
         ) : null}
-        <time dateTime={item.createdAt} suppressHydrationWarning className="text-sm text-muted-foreground">
-          {relativeTime(item.createdAt)}
-        </time>
+        <RelativeTime iso={item.createdAt} className="text-sm text-muted-foreground" />
       </div>
       <Link href={`/libro/${book.publicId}`} aria-label={book.title} className="shrink-0 active:opacity-80">
         <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} className="w-11" />
@@ -102,10 +98,25 @@ function Row({ item }: { item: ActivityItem }) {
 
 /** Actividad de amigos: la primera página llega del servidor y «Cargar más» pide las siguientes. */
 export function ActivityFeed({ initial }: { initial: ActivityPage }) {
-  const [items, setItems] = useState(initial.items);
-  const [cursor, setCursor] = useState(initial.nextCursor);
+  // Lo cargado con «Cargar más», aparte de la primera página: así los datos nuevos que llegan
+  // del servidor al refrescar (actividad nueva de un amigo) no quedan ocultos por una copia vieja.
+  const [more, setMore] = useState<{ items: ActivityItem[]; cursor: string | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // Si la primera página cambia (llegó actividad nueva o se borró alguna), lo cargado detrás
+  // podría solaparse o dejar huecos: se descarta y «Cargar más» vuelve a pedir desde el final.
+  const signature = initial.items.map((item) => item.id).join(",");
+  const [seen, setSeen] = useState(signature);
+  if (seen !== signature) {
+    setSeen(signature);
+    setMore(null);
+  }
+
+  const items = more
+    ? [...initial.items, ...more.items.filter((item) => !initial.items.some((first) => first.id === item.id))]
+    : initial.items;
+  const cursor = more ? more.cursor : initial.nextCursor;
 
   async function loadMore() {
     if (!cursor || loading) return;
@@ -115,8 +126,10 @@ export function ActivityFeed({ initial }: { initial: ActivityPage }) {
       const response = await fetch(`/api/activity?${new URLSearchParams({ cursor })}`);
       if (!response.ok) throw new Error();
       const page = (await response.json()) as ActivityPage;
-      setItems((current) => [...current, ...page.items.filter((item) => !current.some((c) => c.id === item.id))]);
-      setCursor(page.nextCursor);
+      setMore((current) => ({
+        items: [...(current?.items ?? []), ...page.items.filter((item) => !current?.items.some((c) => c.id === item.id))],
+        cursor: page.nextCursor,
+      }));
     } catch {
       setError("No hemos podido cargar más actividad.");
     } finally {

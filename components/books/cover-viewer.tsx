@@ -185,6 +185,7 @@ function Viewer({ title, coverUrl, onClose }: { title: string; coverUrl: string;
               alt={`Portada de ${title}`}
               fill
               unoptimized
+              loading="eager"
               sizes="100vw"
               draggable={false}
               className="object-contain"

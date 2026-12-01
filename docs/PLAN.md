@@ -274,6 +274,12 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - **Limitaciones**: un libro con portada propia pequeña la cambia a los pocos segundos. Si la propia es **apaisada** (visto en un libro de Google), se enseña entera, como una franja, hasta que la búsqueda la sustituye (≈ 3 s); antes no llegaba a verse. Pendiente de decidir. Si se añade a la estantería antes de que termine la búsqueda, Inicio y Perfil pueden enseñar la portada anterior hasta el siguiente refresco.
 - **Pendiente de probar**: en Vercel (`after()`) y en el iPhone; no se midió ningún libro de Open Library ni el alta por ISBN. Sin dependencias ni variables nuevas.
 
+### Decisión: actividad de Inicio al día
+
+- **Fallo**: `ActivityFeed` copiaba la primera página en un `useState`, así que el refresco de `KeepFresh` (`router.refresh()`) no cambiaba lo que se veía (ni actividad nueva ni la hora) hasta reconstruir la pantalla (cerrar la app). Ahora la primera página sale siempre de las props y `«Cargar más»` guarda solo lo cargado después (`more`); si cambian los ids de la primera página, lo cargado detrás se descarta para evitar solapes o huecos.
+- **Hora relativa**: `components/activity/relative-time.tsx` (`RelativeTime`, `useSyncExternalStore` con un único temporizador compartido): se recalcula cada minuto y al volver a la app, sin depender del refresco de datos. Con el tiempo truncado al minuto, el texto puede ir hasta 1 min por detrás.
+- **Sin probar en el iPhone.** Sin dependencias ni variables nuevas.
+
 (Claude añade aquí las decisiones nuevas de cada sesión.)
 
 ---
