@@ -13,16 +13,20 @@ import {
   type CoverQuery,
   type FallbackStep,
 } from "./cover-fallback";
+import { findFallbackDescription, type DescriptionQuery } from "./description-fallback";
 import type { BookProvider } from "./types";
 
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Sin descripción y ya buscada: no se vuelve a intentar hasta pasado este tiempo (1 día si alguna fuente falló). */
+const DESCRIPTION_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
+const DESCRIPTION_RETRY_SOON_MS = 24 * 60 * 60 * 1000;
 /** Tiempo máximo que dura cada búsqueda de portada. */
 const COVER_BUDGET_MS = 10_000;
 /** Fuentes de respaldo: se saltan mientras la ficha espera y se prueban después de responder. */
 const FALLBACK_STEPS: ReadonlySet<FallbackStep> = new Set(["openlibrary-isbn", "google-edition", "openlibrary-search"]);
 const COVER_KEYS = ["coverUrl", "coverSource", "coverWidth", "coverHeight", "coverLanguage"] as const;
 
-type BookDoc = NormalizedBook & { _id: ObjectId; fetchedAt: Date; coverCheckedAt?: Date };
+type BookDoc = NormalizedBook & { _id: ObjectId; fetchedAt: Date; coverCheckedAt?: Date; descriptionCheckedAt?: Date };
 
 let indexesReady: Promise<unknown> | undefined;
 
@@ -45,16 +49,25 @@ function publicIdOf(source: BookSource, sourceId: string): string {
   return `${source === "google" ? "g" : "ol"}-${sourceId}`;
 }
 
-function toBook(doc: BookDoc, coverPending = false): Book {
+function toBook(doc: BookDoc, coverPending = false, descriptionPending = false): Book {
   const { _id, fetchedAt, ...rest } = doc;
-  delete rest.coverCheckedAt; // interno: no viaja al cliente
+  // interno: no viaja al cliente
+  delete rest.coverCheckedAt;
+  delete rest.descriptionCheckedAt;
   return {
     ...rest,
     _id: _id.toHexString(),
     publicId: publicIdOf(doc.source, doc.sourceId),
     fetchedAt: fetchedAt.toISOString(),
     ...(coverPending ? { coverPending } : {}),
+    ...(descriptionPending ? { descriptionPending } : {}),
   };
+}
+
+/** Sin descripción y sin buscarla (o buscada hace más de 30 días). */
+function needsDescriptionCheck(book: Pick<BookDoc, "description" | "descriptionCheckedAt">, now = Date.now()): boolean {
+  if (book.description) return false;
+  return !book.descriptionCheckedAt || now - book.descriptionCheckedAt.getTime() > DESCRIPTION_RECHECK_MS;
 }
 
 function parsePublicId(
@@ -103,6 +116,50 @@ function findCoverLater(books: Collection<BookDoc>, doc: BookDoc, query: CoverQu
     if (!job) {
       job = findCover(books, doc, query).finally(() => pendingCovers.delete(key));
       pendingCovers.set(key, job);
+    }
+    return job;
+  });
+}
+
+/** Búsquedas de descripción en marcha en esta instancia, por `_id`. */
+const pendingDescriptions = new Map<string, Promise<void>>();
+
+/** Busca la descripción de un libro ya guardado y anota el resultado. Nunca lanza. */
+async function findDescription(books: Collection<BookDoc>, doc: BookDoc): Promise<void> {
+  try {
+    const query: DescriptionQuery = {
+      source: doc.source,
+      sourceId: doc.sourceId,
+      title: doc.title,
+      authors: doc.authors,
+      language: doc.language,
+    };
+    const { found, failed } = await findFallbackDescription(query);
+    const now = Date.now();
+    const checked = found || !failed ? now : now - (DESCRIPTION_RECHECK_MS - DESCRIPTION_RETRY_SOON_MS);
+    await books.updateOne(
+      // Solo sobre la copia que se acaba de leer o guardar y mientras siga sin descripción.
+      { _id: doc._id, fetchedAt: doc.fetchedAt, description: { $exists: false } },
+      {
+        $set: {
+          descriptionCheckedAt: new Date(checked),
+          ...(found ? { description: found.text, descriptionSource: found.source } : {}),
+        },
+      },
+    );
+  } catch (error) {
+    console.error("Descripción de respaldo: no se ha podido guardar", error);
+  }
+}
+
+/** Busca la descripción cuando ya se ha enviado la respuesta; queda guardada para la próxima visita. */
+function findDescriptionLater(books: Collection<BookDoc>, doc: BookDoc): void {
+  const key = doc._id.toHexString();
+  after(() => {
+    let job = pendingDescriptions.get(key);
+    if (!job) {
+      job = findDescription(books, doc).finally(() => pendingDescriptions.delete(key));
+      pendingDescriptions.set(key, job);
     }
     return job;
   });
@@ -166,7 +223,10 @@ export async function getBook(id: string): Promise<Book | null> {
     // Un libro guardado sin portada lo intenta en la siguiente apertura, sin esperar a los 30 días.
     const search = needsCoverCheck(cached);
     if (search) findCoverLater(books, cached, cached);
-    return toBook(cached, search || pendingCovers.has(cached._id.toHexString()));
+    const describe = needsDescriptionCheck(cached);
+    if (describe) findDescriptionLater(books, cached);
+    const key = cached._id.toHexString();
+    return toBook(cached, search || pendingCovers.has(key), describe || pendingDescriptions.has(key));
   }
 
   const source = cached?.source ?? (parsed.kind === "source" ? parsed.source : null);
@@ -186,6 +246,11 @@ export async function getBook(id: string): Promise<Book | null> {
 
   const fetchedAt = new Date();
   const merged: NormalizedBook & { coverCheckedAt?: Date } = { ...fresh };
+  // Si el proveedor sigue sin descripción, se conserva la de respaldo ya guardada.
+  if (!merged.description && cached?.description && cached.descriptionSource) {
+    merged.description = cached.description;
+    merged.descriptionSource = cached.descriptionSource;
+  }
   // Portada candidata: la del proveedor o, si ya no trae ninguna, la que teníamos (quizá de respaldo).
   const current = fresh.coverUrl
     ? { url: fresh.coverUrl, source: fresh.coverSource ?? fresh.source }
@@ -236,7 +301,7 @@ export async function getBook(id: string): Promise<Book | null> {
     }
   }
   // Los campos opcionales ausentes se quitan para no dejar datos viejos.
-  const optional = ["subtitle", "description", "coverUrl", "coverSource", "coverWidth", "coverHeight", "coverLanguage", "pageCount", "publishedDate", "isbn13", "isbn10", "categories", "language"] as const;
+  const optional = ["subtitle", "description", "descriptionSource", "coverUrl", "coverSource", "coverWidth", "coverHeight", "coverLanguage", "pageCount", "publishedDate", "isbn13", "isbn10", "categories", "language"] as const;
   const unset = Object.fromEntries(
     [...optional.filter((key) => merged[key] === undefined), ...unsetKeys.filter((key) => !(key in merged))].map(
       (key) => [key, 1 as const],
@@ -252,7 +317,10 @@ export async function getBook(id: string): Promise<Book | null> {
   );
   if (!saved) return null;
   if (later) findCoverLater(books, saved, later);
-  return toBook(saved, !!later || pendingCovers.has(saved._id.toHexString()));
+  const describe = needsDescriptionCheck(saved);
+  if (describe) findDescriptionLater(books, saved);
+  const key = saved._id.toHexString();
+  return toBook(saved, !!later || pendingCovers.has(key), describe || pendingDescriptions.has(key));
 }
 
 /** Portada guardada de un libro, sin consultar ninguna API. */
@@ -266,6 +334,19 @@ export async function getStoredCoverUrl(id: string): Promise<string | null> {
     { projection: { coverUrl: 1 } },
   );
   return doc?.coverUrl ?? null;
+}
+
+/** Descripción guardada de un libro, sin consultar ninguna API. */
+export async function getStoredDescription(id: string): Promise<string | null> {
+  await connection();
+  const parsed = parsePublicId(id);
+  if (!parsed) return null;
+  const books = await getBooksCollection();
+  const doc = await books.findOne(
+    parsed.kind === "object" ? { _id: parsed.objectId } : { source: parsed.source, sourceId: parsed.sourceId },
+    { projection: { description: 1 } },
+  );
+  return doc?.description ?? null;
 }
 
 /** Id público del libro guardado en `books` con ese ISBN, o `null` si aún no se ha guardado. */

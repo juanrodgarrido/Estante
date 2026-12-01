@@ -6,6 +6,13 @@ export type BookSource = "google" | "openlibrary";
  */
 export type CoverSource = BookSource | "openlibrary-isbn" | "google-edition" | "openlibrary-search";
 
+/**
+ * De dónde viene `description` cuando no es la del propio registro: otra edición
+ * del mismo libro en Google Books o la obra en Open Library
+ * (`server/books/description-fallback.ts`).
+ */
+export type DescriptionSource = "google-edition" | "openlibrary-work";
+
 /** Libro normalizado, igual que el modelo `books` del plan (sin `_id` ni `fetchedAt`). */
 export type NormalizedBook = {
   source: BookSource;
@@ -14,6 +21,8 @@ export type NormalizedBook = {
   subtitle?: string;
   authors: string[];
   description?: string;
+  /** Ausente si la descripción es la del propio registro. */
+  descriptionSource?: DescriptionSource;
   coverUrl?: string;
   coverSource?: CoverSource;
   /** Medidas reales de la portada (px), si se han medido al guardar el libro. */
@@ -37,6 +46,8 @@ export type Book = NormalizedBook & {
   fetchedAt: string;
   /** Se está buscando una portada mejor por detrás (no se guarda en `books`). */
   coverPending?: boolean;
+  /** Se está buscando una descripción por detrás (no se guarda en `books`). */
+  descriptionPending?: boolean;
 };
 
 export type BookSearchItem = {

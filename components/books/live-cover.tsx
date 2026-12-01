@@ -26,13 +26,17 @@ type LiveCoverProps = {
   pending?: boolean;
 };
 
-/** La portada de la ficha, que se cambia sola si la búsqueda en segundo plano encuentra otra. */
+/**
+ * La portada de la ficha. Si el libro ya tiene una, se queda esa (la mejor que encuentre la
+ * búsqueda en segundo plano se verá en la próxima visita, sin saltos); si no tiene ninguna,
+ * aparece sola la que se encuentre.
+ */
 export function LiveCover({ bookId, title, author, coverUrl, pending }: LiveCoverProps) {
   const [found, setFound] = useState<{ bookId: string; coverUrl: string } | null>(null);
 
   // Con <Activity> el efecto se repite al volver a la ficha, así que entonces vuelve a preguntar.
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || coverUrl) return;
     const controller = new AbortController();
     const timers = CHECKS_MS.map((delay) =>
       setTimeout(async () => {
@@ -40,7 +44,7 @@ export function LiveCover({ bookId, title, author, coverUrl, pending }: LiveCove
           const response = await fetch(`/api/books/${bookId}/cover`, { signal: controller.signal });
           if (!response.ok) return;
           const body = (await response.json()) as { coverUrl: string | null };
-          if (!body.coverUrl || body.coverUrl === coverUrl) return;
+          if (!body.coverUrl) return;
           await download(body.coverUrl);
           if (controller.signal.aborted) return;
           setFound({ bookId, coverUrl: body.coverUrl });
@@ -56,6 +60,6 @@ export function LiveCover({ bookId, title, author, coverUrl, pending }: LiveCove
     };
   }, [bookId, coverUrl, pending]);
 
-  const current = pending && found?.bookId === bookId ? found.coverUrl : coverUrl;
+  const current = coverUrl ?? (pending && found?.bookId === bookId ? found.coverUrl : undefined);
   return <CoverViewer title={title} author={author} coverUrl={current} />;
 }

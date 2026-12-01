@@ -1,9 +1,15 @@
 import "server-only";
 import { z } from "zod";
-import type { BookSearchItem, NormalizedBook } from "@/types/book";
+import type { NormalizedBook } from "@/types/book";
 import { cleanCategories, htmlToText, normalizeLanguage, pickIsbns, yearFrom } from "./normalize";
 import { openLibraryUserAgent } from "./user-agent";
-import { ProviderError, type BookProvider, type ProviderSearchResult, type SearchOptions } from "./types";
+import {
+  ProviderError,
+  type BookProvider,
+  type ProviderSearchItem,
+  type ProviderSearchResult,
+  type SearchOptions,
+} from "./types";
 
 const BASE_URL = "https://openlibrary.org";
 const COVERS_URL = "https://covers.openlibrary.org/b/id";
@@ -11,9 +17,11 @@ const PAGE_SIZE = 20;
 const TIMEOUT_MS = 12000;
 const ENRICH_TIMEOUT_MS = 7000;
 const SEARCH_FIELDS =
-  "key,title,subtitle,author_name,first_publish_year,cover_i,language,number_of_pages_median,isbn,subject";
+  "key,title,subtitle,author_name,first_publish_year,cover_i,language,number_of_pages_median,isbn,subject,edition_count,ratings_count";
 
 const docSchema = z.object({
+  edition_count: z.number().optional(),
+  ratings_count: z.number().optional(),
   key: z.string(),
   title: z.string().optional(),
   subtitle: z.string().optional(),
@@ -47,7 +55,7 @@ const authorSchema =z.object({ name: z.string().optional() });
 
 type Doc = z.infer<typeof docSchema>;
 
-async function getJson(path: string, timeoutMs = TIMEOUT_MS): Promise<unknown> {
+export async function getJson(path: string, timeoutMs = TIMEOUT_MS): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -80,7 +88,7 @@ function docLanguage(doc: Doc): string | undefined {
   return codes.length === 1 ? normalizeLanguage(codes[0]) : undefined;
 }
 
-function toItem(doc: Doc): BookSearchItem | null {
+function toItem(doc: Doc): ProviderSearchItem | null {
   if (!doc.title || !doc.key.startsWith("/works/")) return null;
   return {
     id: `ol-${workId(doc.key)}`,
@@ -89,21 +97,28 @@ function toItem(doc: Doc): BookSearchItem | null {
     year: doc.first_publish_year ? String(doc.first_publish_year) : undefined,
     coverUrl: coverUrl(doc.cover_i, "M"),
     language: docLanguage(doc),
+    isbns: pickAllIsbns(doc.isbn),
+    popularity: (doc.ratings_count ?? 0) + (doc.edition_count ?? 0),
   };
+}
+
+/** Hasta 12 ISBN de las ediciones de la obra (sirven para reconocer el mismo libro en Google). */
+function pickAllIsbns(ids: readonly string[] | undefined): string[] {
+  return (ids ?? []).map((id) => id.replace(/[-\s]/g, "")).filter((id) => /^(\d{13}|\d{9}[\dXx])$/.test(id)).slice(0, 12);
 }
 
 export const openLibrary: BookProvider = {
   name: "openlibrary",
   isEnabled: () => true,
 
-  async search(query: string, { page }: SearchOptions): Promise<ProviderSearchResult> {
+  async search(query: string, { page, timeoutMs }: SearchOptions): Promise<ProviderSearchResult> {
     const params = new URLSearchParams({
       q: query,
       page: String(page + 1),
       limit: String(PAGE_SIZE),
       fields: SEARCH_FIELDS,
     });
-    const parsed = searchSchema.safeParse(await getJson(`/search.json?${params}`));
+    const parsed = searchSchema.safeParse(await getJson(`/search.json?${params}`, timeoutMs));
     if (!parsed.success) throw new ProviderError("openlibrary", "respuesta no válida");
 
     const items = parsed.data.docs.flatMap((doc) => {

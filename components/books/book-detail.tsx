@@ -8,7 +8,7 @@ import { listFriendReviews } from "@/server/shelf/reviews";
 import { FriendReviews } from "@/components/reviews/friend-reviews";
 import { MyReview } from "@/components/reviews/my-review";
 import { ShelfControl } from "@/components/shelf/shelf-control";
-import { BookDescription } from "./book-description";
+import { LiveDescription } from "./live-description";
 import { BookHero, BookHeroSkeleton } from "./book-hero";
 import { CoverHandoff } from "./cover-handoff";
 import { KnownBookHero } from "./known-book-hero";
@@ -78,12 +78,7 @@ export async function BookDetail({ id }: { id: string }) {
         />
       </div>
 
-      {book.description ? (
-        <section aria-labelledby="sinopsis" className="mt-2">
-          <h3 id="sinopsis" className="font-display mb-2 text-xl font-semibold">Sinopsis</h3>
-          <BookDescription text={book.description} />
-        </section>
-      ) : null}
+      <LiveDescription bookId={book.publicId} description={book.description} pending={book.descriptionPending} />
 
       {shelf?.status === "read" && shelf.review ? <MyReview bookId={book._id} review={shelf.review} /> : null}
       <FriendReviews reviews={friendReviews} />

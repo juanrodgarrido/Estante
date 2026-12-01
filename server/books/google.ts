@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import type { BookSearchItem, NormalizedBook } from "@/types/book";
+import type { NormalizedBook } from "@/types/book";
 import {
   cleanCategories,
   htmlToText,
@@ -9,7 +9,13 @@ import {
   pickIsbns,
   yearFrom,
 } from "./normalize";
-import { ProviderError, type BookProvider, type ProviderSearchResult, type SearchOptions } from "./types";
+import {
+  ProviderError,
+  type BookProvider,
+  type ProviderSearchItem,
+  type ProviderSearchResult,
+  type SearchOptions,
+} from "./types";
 
 const BASE_URL = "https://www.googleapis.com/books/v1/volumes";
 const PAGE_SIZE = 20;
@@ -27,6 +33,7 @@ const volumeSchema = z.object({
       pageCount: z.number().optional(),
       categories: z.array(z.string()).optional(),
       language: z.string().optional(),
+      ratingsCount: z.number().optional(),
       industryIdentifiers: z.array(z.object({ identifier: z.string().optional() })).optional(),
       imageLinks: z
         .object({
@@ -73,7 +80,7 @@ function toNormalized(volume: Volume): NormalizedBook | null {
   };
 }
 
-function toItem(book: NormalizedBook): BookSearchItem {
+function toItem(book: NormalizedBook, ratings: number | undefined): ProviderSearchItem {
   return {
     id: `g-${book.sourceId}`,
     title: book.title,
@@ -82,20 +89,27 @@ function toItem(book: NormalizedBook): BookSearchItem {
     coverUrl: book.coverUrl,
     language: book.language,
     hasDescription: book.description !== undefined,
+    isbns: [book.isbn13, book.isbn10].filter((isbn): isbn is string => !!isbn),
+    popularity: ratings ?? 0,
   };
 }
 
-async function request(url: URL): Promise<Response> {
+async function request(url: URL, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const key = apiKey();
   if (key) url.searchParams.set("key", key);
   try {
-    return await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+    return await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   } catch {
     throw new ProviderError("google", "sin respuesta (red o tiempo agotado)");
   }
 }
 
-async function searchOnce(query: string, page: number, langRestrict?: string): Promise<ProviderSearchResult> {
+async function searchOnce(
+  query: string,
+  page: number,
+  langRestrict?: string,
+  timeoutMs?: number,
+): Promise<ProviderSearchResult> {
   const url = new URL(BASE_URL);
   url.searchParams.set("q", query);
   url.searchParams.set("printType", "books");
@@ -104,7 +118,7 @@ async function searchOnce(query: string, page: number, langRestrict?: string): P
   url.searchParams.set("projection", "full");
   if (langRestrict) url.searchParams.set("langRestrict", langRestrict);
 
-  const response = await request(url);
+  const response = await request(url, timeoutMs);
   if (!response.ok) throw new ProviderError("google", `HTTP ${response.status}`);
   const parsed = searchSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new ProviderError("google", "respuesta no válida");
@@ -112,7 +126,7 @@ async function searchOnce(query: string, page: number, langRestrict?: string): P
   const raw = parsed.data.items ?? [];
   const items = raw.flatMap((volume) => {
     const book = toNormalized(volume);
-    return book ? [toItem(book)] : [];
+    return book ? [toItem(book, volume.volumeInfo?.ratingsCount)] : [];
   });
   const total = parsed.data.totalItems ?? 0;
   return { items, hasMore: raw.length === PAGE_SIZE && (page + 1) * PAGE_SIZE < total };
@@ -127,12 +141,20 @@ export const googleBooks: BookProvider = {
    * los junta (español primero; `arrange` reordena después). Google ordena los
    * generales según desde dónde llega la petición: desde las funciones de Vercel
    * (París) «geronimo stilton» devolvía ediciones italianas aunque haya españolas.
-   * Si una de las dos peticiones falla se usa la otra.
+   * En la primera página y con varias palabras pide además el título entre
+   * comillas (`intitle:"…"`): con «la mujer de nadie» las dos primeras se llenan
+   * de otro libro y el buscado solo sale así. Si alguna falla se usan las demás.
    */
-  async search(query: string, { page }: SearchOptions) {
-    const [spanish, general] = await Promise.allSettled([searchOnce(query, page, "es"), searchOnce(query, page)]);
-    const ok = [spanish, general].flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-    if (ok.length === 0) throw (spanish as PromiseRejectedResult).reason;
+  async search(query: string, { page, timeoutMs }: SearchOptions) {
+    const phrase = query.replace(/"/g, " ").replace(/\s+/g, " ").trim();
+    const byTitle = page === 0 && phrase.includes(" ");
+    const results = await Promise.allSettled([
+      searchOnce(query, page, "es", timeoutMs),
+      searchOnce(query, page, undefined, timeoutMs),
+      ...(byTitle ? [searchOnce(`intitle:"${phrase}"`, page, undefined, timeoutMs)] : []),
+    ]);
+    const ok = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    if (ok.length === 0) throw (results[0] as PromiseRejectedResult).reason;
     return { items: ok.flatMap((result) => result.items), hasMore: ok.some((result) => result.hasMore) };
   },
 

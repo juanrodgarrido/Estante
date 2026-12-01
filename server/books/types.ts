@@ -3,10 +3,19 @@ import type { BookSearchItem, BookSource, NormalizedBook } from "@/types/book";
 export type SearchOptions = {
   page: number;
   preferSpanish: boolean;
+  /** Tiempo máximo de la petición (si no, el propio del proveedor). */
+  timeoutMs?: number;
+};
+
+/** Resultado de un proveedor, con datos que solo usa `arrange` (no salen al cliente). */
+export type ProviderSearchItem = BookSearchItem & {
+  isbns?: string[];
+  /** Valoraciones (Google) o ediciones + valoraciones (Open Library). */
+  popularity?: number;
 };
 
 export type ProviderSearchResult = {
-  items: BookSearchItem[];
+  items: ProviderSearchItem[];
   hasMore: boolean;
 };
 
