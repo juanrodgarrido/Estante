@@ -67,6 +67,38 @@ export function SearchScreen() {
     return () => clearTimeout(timer);
   }, [input]);
 
+  // Como en las apps nativas: al arrastrar la lista con el teclado abierto, el teclado se cierra.
+  // Solo cuenta un arrastre vertical claro (más de 16 px) que no empiece en el campo, para que un
+  // toque o un roce no lo cierren.
+  useEffect(() => {
+    const SCROLL_THRESHOLD = 16;
+    let startY: number | null = null;
+    const onStart = (event: TouchEvent) => {
+      const field = inputRef.current;
+      const onField = field && event.target instanceof Node && field.parentElement?.contains(event.target);
+      startY = field && document.activeElement === field && !onField && event.touches.length === 1 ? event.touches[0].clientY : null;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (startY === null) return;
+      if (Math.abs(event.touches[0].clientY - startY) < SCROLL_THRESHOLD) return;
+      startY = null;
+      inputRef.current?.blur();
+    };
+    const onEnd = () => {
+      startY = null;
+    };
+    document.addEventListener("touchstart", onStart, { passive: true });
+    document.addEventListener("touchmove", onMove, { passive: true });
+    document.addEventListener("touchend", onEnd, { passive: true });
+    document.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      document.removeEventListener("touchstart", onStart);
+      document.removeEventListener("touchmove", onMove);
+      document.removeEventListener("touchend", onEnd);
+      document.removeEventListener("touchcancel", onEnd);
+    };
+  }, []);
+
   // Mantiene ?q= para que "volver" desde la ficha conserve la búsqueda
   useEffect(() => {
     const url = query ? `/buscar?${new URLSearchParams({ q: query })}` : "/buscar";

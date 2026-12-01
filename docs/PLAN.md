@@ -171,6 +171,14 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - Tamaños de letra, el ajuste de 16 px de los campos y el `touch-action` de botones/enlaces, intactos. Sin dependencias nuevas.
 - **Pendiente de probar** en iPhone (Safari y PWA) y Android (Chrome y PWA).
 
+### Decisión: barra inferior oculta con el teclado abierto
+
+- **Bug**: en iOS (PWA) el teclado no encoge la ventana, solo el viewport visual; con el teclado abierto y scroll, la barra `fixed bottom-0` se quedaba a media pantalla pegada al teclado.
+- **Detección**: `KeyboardWatcher` (`components/app-shell/keyboard-watcher.tsx`, en `app/(tabs)/layout.tsx`, no pinta nada) pone `data-keyboard-open` en `<html>` cuando `innerHeight - visualViewport.height > 150` (mismo umbral que el chat) **y** hay un campo de texto enfocado. No reutiliza `use-visual-viewport.ts` porque ese hook solo ajusta un contenedor `fixed` concreto; el chat no se toca (usa `data-keyboard` en su propio elemento, sin relación). Funciona en cualquier pantalla de `(tabs)`; `(full)` y `(auth)` no tienen barra.
+- **CSS** (`globals.css`, solo `width < 48rem`): `.tabbar` (el `<nav>`) se desliza hacia abajo y se desvanece (250 ms) con `visibility: hidden` al terminar; `.pb-tabbar` pasa a 0 (con transición) para que no quede hueco sobre el teclado. `--tabbar-pb` y `statusBarStyle` no cambian; desde md no hay cambios. Respeta `prefers-reduced-motion`.
+- **/buscar**: `SearchScreen` cierra el teclado (`blur`) si el usuario arrastra con un dedo más de 16 px en vertical sin haber empezado en el campo (toque/roce no cuentan). Se usa `touchmove` y no `scroll` porque en iOS el viewport visual también dispara `scroll`.
+- **Pendiente de probar en el iPhone** (el teclado de iOS no se puede simular en el ordenador).
+
 ### Decisión: navegación instantánea entre pestañas
 
 - **Por qué volvía el esqueleto**: `<Activity>` conserva el estado de cliente y el DOM, pero el router de Next vuelve a construir la página con su caché, y `staleTimes.dynamic` vale 0 por defecto. Por eso cada visita a una página dinámica pedía el RSC otra vez y pintaba el App Shell (cabecera y fallbacks). Con `partialPrefetching`, el `<Link>` solo precarga ese shell, y los datos leídos con la sesión sin caché quedaban fuera de él.

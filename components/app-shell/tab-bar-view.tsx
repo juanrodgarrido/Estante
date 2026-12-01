@@ -54,7 +54,7 @@ export function TabBarView({
   return (
     <nav
       aria-label="Navegación principal"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-xl md:inset-x-auto md:inset-y-0 md:left-0 md:w-[calc(var(--rail-w)+var(--safe-left))] md:border-t-0 md:border-r"
+      className="tabbar fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-xl md:inset-x-auto md:inset-y-0 md:left-0 md:w-[calc(var(--rail-w)+var(--safe-left))] md:border-t-0 md:border-r"
     >
       <div
         className="relative mx-auto max-w-xl pb-[var(--tabbar-pb)] pl-[max(0.5rem,var(--safe-left))] pr-[max(0.5rem,var(--safe-right))] md:max-w-none md:pb-0 md:pr-2 md:pt-[max(1rem,var(--safe-top))]"
