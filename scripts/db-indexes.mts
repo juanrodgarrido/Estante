@@ -7,6 +7,7 @@ type Spec = [collection: string, keys: IndexSpecification, options?: CreateIndex
 const specs: Spec[] = [
   ["books", { source: 1, sourceId: 1 }, { unique: true }],
   ["books", { isbn13: 1 }],
+  ["books", { isbn10: 1 }],
   ["userBooks", { userId: 1, bookId: 1 }, { unique: true }],
   ["userBooks", { userId: 1, status: 1, updatedAt: -1 }],
   ["friendships", { pairKey: 1 }, { unique: true }],

@@ -45,3 +45,6 @@ next-env.d.ts
 
 # datos de la skill de diseño
 .taste-skill/
+
+# wasm del lector de códigos de barras (lo copia scripts/copy-zxing-wasm.mts)
+/public/zxing/

@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, BookX, Loader2, Search, X } from "lucide-react";
+import { AlertCircle, BookX, Loader2, ScanBarcode, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/empty-state";
 import type { BookSearchItem, BookSearchPage } from "@/types/book";
 import { SearchResultRow, SearchResultSkeleton } from "./search-result-row";
+
+// El escáner (y el lector de códigos de barras que carga) solo se descarga al abrirlo.
+const IsbnScanner = dynamic(() => import("./isbn-scanner").then((module) => module.IsbnScanner), { ssr: false });
 
 const DEBOUNCE_MS = 350;
 const MIN_LENGTH = 2;
@@ -40,6 +44,8 @@ export function SearchScreen() {
   const [retry, setRetry] = useState(0);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -117,9 +123,11 @@ export function SearchScreen() {
   return (
     <div className="flex flex-1 flex-col">
       <div className="sticky top-[calc(var(--safe-top)+var(--header-h))] z-20 bg-background/85 px-gutter pb-3 backdrop-blur-xl">
-        <form role="search" onSubmit={(event) => { event.preventDefault(); setQuery(input.trim()); }} className="relative">
-          <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+        <div className="flex items-center gap-2">
+        <form role="search" onSubmit={(event) => { event.preventDefault(); setQuery(input.trim()); }} className="relative min-w-0 flex-1">
+          <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={inputRef}
             type="search"
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -130,7 +138,7 @@ export function SearchScreen() {
             autoCorrect="off"
             spellCheck={false}
             maxLength={200}
-            className="pl-12 pr-12 [&::-webkit-search-cancel-button]:hidden"
+            className={`pl-11 [&::-webkit-search-cancel-button]:hidden ${input ? "pr-11" : "pr-3"}`}
           />
           {input ? (
             <button
@@ -143,7 +151,28 @@ export function SearchScreen() {
             </button>
           ) : null}
         </form>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setScanning(true)}
+          aria-label="Escanear código de barras"
+          className="h-12 shrink-0 gap-1.5 px-3 text-sm"
+        >
+          <ScanBarcode className="size-5" aria-hidden />
+          Escanear
+        </Button>
+        </div>
       </div>
+
+      {scanning ? (
+        <IsbnScanner
+          onClose={() => setScanning(false)}
+          onTextSearch={() => {
+            setScanning(false);
+            inputRef.current?.focus();
+          }}
+        />
+      ) : null}
 
       {status === "idle" ? (
         <EmptyState

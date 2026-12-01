@@ -144,4 +144,23 @@ export const googleBooks: BookProvider = {
     if (!parsed.success) throw new ProviderError("google", "respuesta no válida");
     return toNormalized(parsed.data);
   },
+
+  async findIdByIsbn(isbn13: string, isbn10?: string) {
+    const url = new URL(BASE_URL);
+    url.searchParams.set("q", `isbn:${isbn13}`);
+    url.searchParams.set("maxResults", "5");
+    const response = await request(url);
+    if (!response.ok) throw new ProviderError("google", `HTTP ${response.status}`);
+    const parsed = searchSchema.safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new ProviderError("google", "respuesta no válida");
+    // Se prefiere el volumen que declara este ISBN; si ninguno lo declara (Google lo indexa
+    // aunque el volumen solo liste otros identificadores) vale el primero, que es el que casa.
+    const volumes = (parsed.data.items ?? []).filter((volume) => volume.volumeInfo?.title);
+    const wanted = new Set([isbn13, isbn10]);
+    const declared = volumes.find((volume) => {
+      const ids = pickIsbns(volume.volumeInfo?.industryIdentifiers?.map((entry) => entry.identifier));
+      return wanted.has(ids.isbn13) || (ids.isbn10 !== undefined && wanted.has(ids.isbn10));
+    });
+    return (declared ?? volumes[0])?.id ?? null;
+  },
 };

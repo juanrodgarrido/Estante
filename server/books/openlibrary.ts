@@ -41,7 +41,9 @@ const workSchema = z.object({
   authors: z.array(z.object({ author: z.object({ key: z.string() }).optional() })).optional(),
 });
 
-const authorSchema = z.object({ name: z.string().optional() });
+const editionSchema = z.object({ works: z.array(z.object({ key: z.string() })).optional() });
+
+const authorSchema =z.object({ name: z.string().optional() });
 
 type Doc = z.infer<typeof docSchema>;
 
@@ -158,5 +160,13 @@ export const openLibrary: BookProvider = {
       categories: cleanCategories(doc?.subject ?? work.data.subjects),
       language: doc ? docLanguage(doc) : undefined,
     };
+  },
+
+  async findIdByIsbn(isbn13: string) {
+    // /isbn/<isbn>.json redirige a la edición; 404 (→ null) si no la conoce.
+    const edition = editionSchema.safeParse(await getJson(`/isbn/${isbn13}.json`));
+    if (!edition.success) return null;
+    const key = edition.data.works?.[0]?.key;
+    return key?.startsWith("/works/") ? workId(key) : null;
   },
 };

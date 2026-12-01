@@ -22,6 +22,7 @@ async function getBooksCollection(): Promise<Collection<BookDoc>> {
   indexesReady ??= Promise.all([
     collection.createIndex({ source: 1, sourceId: 1 }, { unique: true }),
     collection.createIndex({ isbn13: 1 }),
+    collection.createIndex({ isbn10: 1 }),
   ]).catch((error) => {
     indexesReady = undefined;
     throw error;
@@ -197,6 +198,17 @@ export async function getBook(id: string): Promise<Book | null> {
     { upsert: true, returnDocument: "after" },
   );
   return saved ? toBook(saved) : null;
+}
+
+/** Id público del libro guardado en `books` con ese ISBN, o `null` si aún no se ha guardado. */
+export async function findBookByIsbn(isbn13: string, isbn10?: string): Promise<string | null> {
+  await connection();
+  const books = await getBooksCollection();
+  const doc = await books.findOne(
+    { $or: [{ isbn13 }, ...(isbn10 ? [{ isbn10 }] : [])] },
+    { projection: { source: 1, sourceId: 1 } },
+  );
+  return doc ? publicIdOf(doc.source, doc.sourceId) : null;
 }
 
 /** Alias para la estantería (Sesión 5): garantiza que el libro está en `books`. */

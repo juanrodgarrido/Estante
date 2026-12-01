@@ -2,7 +2,7 @@
  * Service worker de Estante. Sin dependencias.
  *
  * - Precache de la página /offline y los iconos.
- * - /_next/static (JS, CSS, fuentes): cache-first, es inmutable.
+ * - /_next/static (JS, CSS, fuentes) y /zxing (wasm del escáner): cache-first, es inmutable.
  * - Portadas (/_next/image y dominios de portadas): stale-while-revalidate con tope.
  * - Navegaciones: red primero; sin red, /offline. NUNCA se guarda el HTML de las páginas
  *   (lleva datos de la sesión).
@@ -10,7 +10,7 @@
  *
  * Al cambiar este archivo, sube VERSION para limpiar las cachés antiguas.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `static-${VERSION}`;
 const COVERS_CACHE = `covers-${VERSION}`;
 const SHELL_CACHE = `shell-${VERSION}`;
@@ -114,7 +114,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(navigate(event));
     return;
   }
-  if (sameOrigin && url.pathname.startsWith("/_next/static/")) {
+  // El .wasm del lector de códigos de barras: pesa ~1 MB y la URL lleva ?v=<versión>.
+  if (sameOrigin && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/zxing/"))) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));
     return;
   }

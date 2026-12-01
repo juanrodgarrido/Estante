@@ -17,6 +17,8 @@ export interface BookProvider {
   search(query: string, options: SearchOptions): Promise<ProviderSearchResult>;
   /** `null` si el proveedor confirma que el libro no existe. */
   getById(sourceId: string): Promise<NormalizedBook | null>;
+  /** Id del proveedor del libro con ese ISBN, o `null` si no lo tiene. */
+  findIdByIsbn(isbn13: string, isbn10?: string): Promise<string | null>;
 }
 
 /** Fallo del proveedor (red, cuota, 5xx, respuesta rara): activa el respaldo. */
