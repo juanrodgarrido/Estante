@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { bookIdSchema } from "@/lib/validation/books";
 import { getCurrentUser } from "@/server/auth";
@@ -8,7 +9,10 @@ import { FriendReviews } from "@/components/reviews/friend-reviews";
 import { MyReview } from "@/components/reviews/my-review";
 import { ShelfControl } from "@/components/shelf/shelf-control";
 import { BookDescription } from "./book-description";
-import { CoverViewer } from "./cover-viewer";
+import { BookHero, BookHeroSkeleton } from "./book-hero";
+import { CoverHandoff } from "./cover-handoff";
+import { KnownBookHero } from "./known-book-hero";
+import { LiveCover } from "./live-cover";
 
 const LANGUAGES: Record<string, string> = {
   es: "Español", en: "Inglés", fr: "Francés", de: "Alemán", it: "Italiano", pt: "Portugués", ca: "Catalán",
@@ -49,14 +53,22 @@ export async function BookDetail({ id }: { id: string }) {
 
   return (
     <article className="px-gutter pb-10 pt-2">
-      <div className="flex flex-col items-center text-center">
-        <CoverViewer title={book.title} author={book.authors[0]} coverUrl={book.coverUrl} />
-        <h2 className="font-display mt-6 text-balance text-3xl font-semibold leading-tight">{book.title}</h2>
-        {book.subtitle ? <p className="mt-1 text-pretty text-lg text-muted-foreground">{book.subtitle}</p> : null}
-        {book.authors.length > 0 ? (
-          <p className="mt-2 text-base font-medium">{book.authors.join(", ")}</p>
-        ) : null}
-      </div>
+      <BookHero
+        cover={
+          <CoverHandoff bookId={book.publicId} coverUrl={book.coverUrl}>
+            <LiveCover
+              bookId={book.publicId}
+              title={book.title}
+              author={book.authors[0]}
+              coverUrl={book.coverUrl}
+              pending={book.coverPending}
+            />
+          </CoverHandoff>
+        }
+        title={book.title}
+        subtitle={book.subtitle}
+        authors={book.authors}
+      />
 
       <div data-slot="shelf-button" className="my-6">
         <ShelfControl
@@ -102,11 +114,30 @@ export async function BookDetail({ id }: { id: string }) {
 
 export function BookDetailSkeleton() {
   return (
-    <div aria-hidden className="flex animate-pulse flex-col items-center px-gutter pt-2">
-      <div className="aspect-[2/3] w-48 rounded-cover bg-muted" />
-      <div className="mt-6 h-8 w-3/4 rounded bg-muted" />
-      <div className="mt-3 h-5 w-1/2 rounded bg-muted" />
-      <div className="mt-10 h-24 w-full rounded bg-muted" />
+    <div className="px-gutter pb-10 pt-2">
+      {/* Lee el id de la URL, que no se conoce al prerenderizar: necesita su propio <Suspense>. */}
+      <Suspense fallback={<BookHeroSkeleton />}>
+        <KnownBookHero />
+      </Suspense>
+      <div aria-hidden className="animate-pulse">
+        {/* Botones de estantería */}
+        <div className="my-6 space-y-4">
+          <div className="mx-auto h-5 w-40 rounded bg-muted" />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="h-16 rounded-xl bg-muted" />
+            <div className="h-16 rounded-xl bg-muted" />
+            <div className="h-16 rounded-xl bg-muted" />
+          </div>
+        </div>
+        {/* Sinopsis, reseñas y detalles */}
+        <div className="mt-2 space-y-2">
+          <div className="mb-3 h-6 w-28 rounded bg-muted" />
+          <div className="h-4 w-full rounded bg-muted" />
+          <div className="h-4 w-full rounded bg-muted" />
+          <div className="h-4 w-2/3 rounded bg-muted" />
+        </div>
+        <div className="mt-6 h-36 w-full rounded-xl bg-muted" />
+      </div>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { AlertCircle, BookX, Loader2, ScanBarcode, Search, X } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/empty-state";
+import { rememberBookPreviews } from "@/lib/book-preview";
 import type { BookSearchItem, BookSearchPage } from "@/types/book";
 import { SearchResultRow, SearchResultSkeleton } from "./search-result-row";
 
@@ -26,7 +27,9 @@ async function fetchPage(query: string, page: number, signal: AbortSignal): Prom
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error ?? "No hemos podido buscar libros.");
   }
-  return response.json();
+  const result = (await response.json()) as BookSearchPage;
+  rememberBookPreviews(result.items);
+  return result;
 }
 
 type Outcome = {

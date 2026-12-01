@@ -35,6 +35,8 @@ export type Book = NormalizedBook & {
   /** Id público para la URL: `g-<id>` o `ol-<id>`. */
   publicId: string;
   fetchedAt: string;
+  /** Se está buscando una portada mejor por detrás (no se guarda en `books`). */
+  coverPending?: boolean;
 };
 
 export type BookSearchItem = {

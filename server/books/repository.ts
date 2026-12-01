@@ -1,16 +1,26 @@
 import "server-only";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { ObjectId, type Collection } from "mongodb";
 import { getDb } from "@/lib/db";
 import type { Book, BookSearchItem, BookSource, NormalizedBook } from "@/types/book";
 import { googleBooks } from "./google";
 import { openLibrary } from "./openlibrary";
-import { coverPatch, isGoodStoredCover, needsCoverCheck, resolveCover, type CoverQuery } from "./cover-fallback";
+import {
+  coverPatch,
+  isGoodStoredCover,
+  needsCoverCheck,
+  resolveCover,
+  type CoverQuery,
+  type FallbackStep,
+} from "./cover-fallback";
 import type { BookProvider } from "./types";
 
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-/** Tiempo máximo que la ficha espera a la cadena de portadas de respaldo. */
+/** Tiempo máximo que dura cada búsqueda de portada. */
 const COVER_BUDGET_MS = 10_000;
+/** Fuentes de respaldo: se saltan mientras la ficha espera y se prueban después de responder. */
+const FALLBACK_STEPS: ReadonlySet<FallbackStep> = new Set(["openlibrary-isbn", "google-edition", "openlibrary-search"]);
+const COVER_KEYS = ["coverUrl", "coverSource", "coverWidth", "coverHeight", "coverLanguage"] as const;
 
 type BookDoc = NormalizedBook & { _id: ObjectId; fetchedAt: Date; coverCheckedAt?: Date };
 
@@ -35,7 +45,7 @@ function publicIdOf(source: BookSource, sourceId: string): string {
   return `${source === "google" ? "g" : "ol"}-${sourceId}`;
 }
 
-function toBook(doc: BookDoc): Book {
+function toBook(doc: BookDoc, coverPending = false): Book {
   const { _id, fetchedAt, ...rest } = doc;
   delete rest.coverCheckedAt; // interno: no viaja al cliente
   return {
@@ -43,6 +53,7 @@ function toBook(doc: BookDoc): Book {
     _id: _id.toHexString(),
     publicId: publicIdOf(doc.source, doc.sourceId),
     fetchedAt: fetchedAt.toISOString(),
+    ...(coverPending ? { coverPending } : {}),
   };
 }
 
@@ -59,24 +70,42 @@ function providerFor(source: BookSource): BookProvider {
   return source === "google" ? googleBooks : openLibrary;
 }
 
-function lookupCover(book: CoverQuery) {
-  return resolveCover(book, { deadline: Date.now() + COVER_BUDGET_MS });
+function lookupCover(book: CoverQuery, skip?: ReadonlySet<FallbackStep>) {
+  return resolveCover(book, { deadline: Date.now() + COVER_BUDGET_MS, skip });
 }
 
-/** Busca portada de respaldo para un libro ya guardado y anota el resultado. Nunca rompe la ficha. */
-async function completeCover(books: Collection<BookDoc>, doc: BookDoc): Promise<BookDoc> {
+/** Búsquedas de portada en marcha en esta instancia, por `_id`. */
+const pendingCovers = new Map<string, Promise<void>>();
+
+/** Recorre la cadena de portadas de un libro ya guardado y anota el resultado. Nunca lanza. */
+async function findCover(books: Collection<BookDoc>, doc: BookDoc, query: CoverQuery): Promise<void> {
   try {
-    const patch = coverPatch(await lookupCover(doc));
-    const updated = await books.findOneAndUpdate(
-      { _id: doc._id },
-      { $set: patch.set, $unset: Object.fromEntries(patch.unset.map((key) => [key, 1 as const])) },
-      { returnDocument: "after" },
+    const lookup = await lookupCover(query);
+    // Si no se ha podido medir la actual (red) y no hay otra, la guardada no se toca.
+    const keepCurrent = !!query.current && !lookup.found && lookup.failed.includes("own");
+    const patch = coverPatch(lookup, { keepCurrent });
+    const unset = !lookup.found && !keepCurrent ? ["coverUrl", ...patch.unset] : patch.unset;
+    await books.updateOne(
+      // Solo sobre la copia que se acaba de leer o guardar: un refresco posterior manda.
+      { _id: doc._id, fetchedAt: doc.fetchedAt },
+      { $set: patch.set, $unset: Object.fromEntries(unset.map((key) => [key, 1 as const])) },
     );
-    return updated ?? doc;
   } catch (error) {
     console.error("Portada de respaldo: no se ha podido guardar", error);
-    return doc;
   }
+}
+
+/** Busca la portada cuando ya se ha enviado la respuesta; queda guardada para la próxima visita. */
+function findCoverLater(books: Collection<BookDoc>, doc: BookDoc, query: CoverQuery): void {
+  const key = doc._id.toHexString();
+  after(() => {
+    let job = pendingCovers.get(key);
+    if (!job) {
+      job = findCover(books, doc, query).finally(() => pendingCovers.delete(key));
+      pendingCovers.set(key, job);
+    }
+    return job;
+  });
 }
 
 /**
@@ -115,6 +144,9 @@ export async function fillStoredCovers(items: BookSearchItem[]): Promise<BookSea
  * upsert por source+sourceId. Si la API falla y hay una copia caducada, se usa
  * esa. `null` si el libro no existe.
  *
+ * Las fuentes de portada de respaldo no se esperan: se prueban después de
+ * responder (`after()`) y el libro sale con `coverPending`.
+ *
  * `id` es el id público (`g-…`, `ol-…`) o el `_id` de Mongo (24 hex). La
  * Sesión 5 lo usa también para guardar el libro al añadirlo a la estantería.
  */
@@ -132,7 +164,9 @@ export async function getBook(id: string): Promise<Book | null> {
 
   if (cached && Date.now() - cached.fetchedAt.getTime() < MAX_AGE_MS) {
     // Un libro guardado sin portada lo intenta en la siguiente apertura, sin esperar a los 30 días.
-    return toBook(needsCoverCheck(cached) ? await completeCover(books, cached) : cached);
+    const search = needsCoverCheck(cached);
+    if (search) findCoverLater(books, cached, cached);
+    return toBook(cached, search || pendingCovers.has(cached._id.toHexString()));
   }
 
   const source = cached?.source ?? (parsed.kind === "source" ? parsed.source : null);
@@ -162,23 +196,42 @@ export async function getBook(id: string): Promise<Book | null> {
   const unchanged = !!current && cached?.coverUrl === current.url;
   // Al guardar se mide la portada y, si no es suficiente (pequeña, apaisada, de otro idioma), se busca otra.
   const check = current ? !(unchanged && isGoodStoredCover(cached)) : needsCoverCheck({ coverCheckedAt: cached?.coverCheckedAt });
+  /** Búsqueda de portada que queda para después de responder. */
+  let later: CoverQuery | undefined;
   if (check) {
-    const lookup = await lookupCover({ ...merged, current });
-    // Si no se ha podido medir la actual (red), se conserva tal cual en vez de descartarla.
-    const keepCurrent = !!current && !lookup.found && lookup.failed.includes("own");
-    if (!lookup.found && !keepCurrent) {
-      delete merged.coverUrl;
-      delete merged.coverSource;
-    } else if (keepCurrent) {
-      merged.coverUrl = current.url;
-      merged.coverSource = current.source;
+    const query: CoverQuery = { ...merged, current };
+    if (cached?.coverUrl) {
+      // Ya había una portada guardada: se sigue enseñando esa hasta que termine la búsqueda.
+      for (const key of COVER_KEYS) {
+        delete merged[key];
+        if (cached[key] !== undefined) Object.assign(merged, { [key]: cached[key] });
+      }
+      later = query;
+    } else if (current) {
+      // Portada nueva: en la petición solo se mide esa (para no guardar una miniatura).
+      const lookup = await lookupCover(query, FALLBACK_STEPS);
+      // Sin ningún paso saltado, es suficiente y la cadena habría parado aquí.
+      const done = lookup.failed.length === 0;
+      // Si no se ha podido medir (red), se conserva tal cual en vez de descartarla.
+      const keepCurrent = !lookup.found && lookup.failed.includes("own");
+      if (!lookup.found && !keepCurrent) {
+        delete merged.coverUrl;
+        delete merged.coverSource;
+      }
+      const patch = coverPatch(lookup, { keepCurrent });
+      // Si falta la cadena, la fecha de revisión se anota cuando termine.
+      if (!done) {
+        delete patch.set.coverCheckedAt;
+        later = query;
+      }
+      Object.assign(merged, patch.set);
+      unsetKeys.push(...patch.unset);
+    } else {
+      later = query;
     }
-    const patch = coverPatch(lookup, { keepCurrent });
-    Object.assign(merged, patch.set);
-    unsetKeys.push(...patch.unset);
   } else if (unchanged && cached) {
     // Sin cambios: se conservan las medidas guardadas.
-    for (const key of ["coverSource", "coverWidth", "coverHeight", "coverLanguage"] as const) {
+    for (const key of COVER_KEYS) {
       if (cached[key] !== undefined) Object.assign(merged, { [key]: cached[key] });
     }
   }
@@ -197,7 +250,22 @@ export async function getBook(id: string): Promise<Book | null> {
     },
     { upsert: true, returnDocument: "after" },
   );
-  return saved ? toBook(saved) : null;
+  if (!saved) return null;
+  if (later) findCoverLater(books, saved, later);
+  return toBook(saved, !!later || pendingCovers.has(saved._id.toHexString()));
+}
+
+/** Portada guardada de un libro, sin consultar ninguna API. */
+export async function getStoredCoverUrl(id: string): Promise<string | null> {
+  await connection();
+  const parsed = parsePublicId(id);
+  if (!parsed) return null;
+  const books = await getBooksCollection();
+  const doc = await books.findOne(
+    parsed.kind === "object" ? { _id: parsed.objectId } : { source: parsed.source, sourceId: parsed.sourceId },
+    { projection: { coverUrl: 1 } },
+  );
+  return doc?.coverUrl ?? null;
 }
 
 /** Id público del libro guardado en `books` con ese ISBN, o `null` si aún no se ha guardado. */

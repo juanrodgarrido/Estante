@@ -18,7 +18,7 @@ const PROVIDERS: Array<{ provider: BookProvider; prefix: "g" | "ol" }> = [
 /**
  * Busca un libro por ISBN: primero en `books`; si no está, en Google Books y, si falla
  * o no lo tiene, en Open Library. El libro encontrado se guarda en `books` (como al abrir
- * su ficha, con la cadena de portadas de respaldo) antes de devolver su id público.
+ * su ficha; las portadas de respaldo se buscan después) antes de devolver su id público.
  */
 export async function lookupIsbn({ isbn13, isbn10 }: ParsedIsbn): Promise<IsbnLookup> {
   try {

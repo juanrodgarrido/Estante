@@ -203,7 +203,7 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 ### Decisión: portadas de respaldo
 
 - **Cadena** (`server/books/cover-fallback.ts`, `findFallbackCover`), solo para libros sin `coverUrl`; se queda con la primera que funcione: (a) Open Library por ISBN (`covers.openlibrary.org/b/isbn/<isbn>-L.jpg?default=false`, comprobado con HEAD; isbn13 y luego isbn10); (b) otras ediciones en Google Books con mismo título y autor (prefiere el mismo idioma; solo se usa su portada, y si la edición no trae ninguna en Google se prueba **su ISBN en Open Library**, que es lo que resolvió «Amanecer rojo»); (c) búsqueda en Open Library por título y autor con `cover_i`. Los candidatos se validan con título/autor normalizados. Nunca lanza: una fuente que falla o tarda se anota y se pasa a la siguiente; timeouts de 6 s por paso y 10 s en total en la ficha; mismo `User-Agent` de Open Library (`user-agent.ts`). Las URLs son siempre de dominios ya permitidos (`books.google.com`, `covers.openlibrary.org`); no ha hecho falta tocar `remotePatterns`.
-- **Cuándo**: solo al guardar/refrescar un libro (`getBook`) o al abrir la ficha de uno guardado sin portada y sin intento en los últimos 30 días (no espera a que caduque la caché). Los resultados de búsqueda no la ejecutan; `fillStoredCovers` (`repository.ts`, llamada desde `/api/books/search`, fuera de la caché de la búsqueda) rellena con la portada ya guardada en `books`. Si el registro vuelve a no traer portada al refrescarlo, se conserva la guardada.
+- **Cuándo**: solo al guardar/refrescar un libro (`getBook`) o al abrir la ficha de uno guardado sin portada y sin intento en los últimos 30 días (no espera a que caduque la caché). Las fuentes de respaldo corren después de responder (ver «Decisión: ficha del libro rápida»). Los resultados de búsqueda no la ejecutan; `fillStoredCovers` (`repository.ts`, llamada desde `/api/books/search`, fuera de la caché de la búsqueda) rellena con la portada ya guardada en `books`. Si el registro vuelve a no traer portada al refrescarlo, se conserva la guardada.
 - **Qué se guarda** en `books`: `coverUrl` + `coverSource` (`google`, `openlibrary`, `openlibrary-isbn`, `google-edition`, `openlibrary-search`; tipo `CoverSource` en `types/book.ts`) o, si no hay en ninguna fuente, `coverCheckedAt` (sin reintento hasta pasados 30 días). Si alguna fuente **falló** en vez de responder «no hay», `coverCheckedAt` se adelanta para reintentar en 1 día. `coverCheckedAt` no sale al cliente. La elección de portada del propio registro no cambia (`pickGoogleCover` ahora vive en `normalize.ts`).
 - **`npm run covers:backfill`** (`scripts/covers-backfill.mts`): recorre los libros sin portada y no comprobados en 30 días con la misma cadena; va despacio (OL por ISBN 3,2 s entre peticiones por su límite de ~100 cada 5 min, búsqueda OL 1,2 s, Google 0,4 s), deja de usar una fuente tras 3 fallos seguidos, muestra progreso y resumen (por fuente y las que siguen sin portada) y es reanudable (Ctrl+C acaba el libro en curso). Como el script ejecuta TypeScript sin compilar, `cover-fallback.ts`, `normalize.ts` y `user-agent.ts` no usan `server-only` ni `@/`, y los imports entre ellos llevan `.ts` (`allowImportingTsExtensions` en `tsconfig.json`).
 - Probado con la base real: 10 libros sin portada → 8 resueltos (5 por ISBN en OL, 2 por búsqueda en OL, 1 por edición de Google, incluido «Amanecer Rojo»); segunda pasada: 0 pendientes. Sin dependencias ni variables nuevas.
@@ -252,6 +252,28 @@ Cada sesión es una conversación nueva de Claude Code con nombre propio (`claud
 - **Pruebas hechas** (Edge headless + CDP, cámara falsa con un `.y4m` que lleva un EAN-13): el `.wasm` y el chunk del lector no se piden hasta pulsar «Escanear» (y se piden a `/zxing/`, nunca a jsDelivr); un EAN-13 de libro abre su ficha y las pistas quedan `ended`; un EAN-13 que no es de libro muestra el aviso y sigue escaneando; cerrar apaga las pistas; permiso denegado y sin cámara muestran la explicación y «Escribir ISBN»; el ISBN a mano da error con dígito de control mal o longitud incorrecta, «No encontrado» con «Buscar por texto» (cierra el escáner y enfoca el buscador) y abre la ficha con uno válido (ISBN-13 con guiones incluido). La API se probó con ISBN-13, ISBN-10, ISBN con guiones, dígito mal, longitud mal y sin sesión.
 - **Pendiente de probar en dispositivos** (no se puede emular): iPhone en Safari y en la PWA instalada (cámara trasera, permiso, indicador de cámara apagado al cerrar/pasar a segundo plano, enfoque del código) y Android en Chrome y en la PWA (detector nativo). Sin variables de entorno nuevas.
 
+### Decisión: ficha del libro rápida
+
+- **Causa**: la ficha esperaba a la petición al proveedor **y** a toda la búsqueda de portada. Medido en local (3 libros por caso, todos de Google, desde el toque en un resultado): sesión ≈ 65 ms, leer `books` ≈ 30 ms, Google 0,2–0,8 s, medir la portada propia ≈ 1–1,3 s (dos peticiones seguidas), cadena de respaldo 2,8–3,4 s, guardar y estantería + reseñas ≈ 35 ms cada una.
+
+| Caso | Título visible (antes → ahora) | Ficha completa (antes → ahora) |
+| --- | --- | --- |
+| Libro nuevo con portada | 1,9–2,2 s → 0,01–0,03 s | 1,9–2,2 s → 1,6–2,0 s |
+| Libro nuevo sin portada | 3,3–4,3 s → 0,01–0,03 s | 3,3–4,3 s → 0,9–1,0 s (portada ≈ 5 s, si la hay) |
+| Libro guardado | 0,15–0,31 s → 0,01 s | 0,15–0,31 s → 0,14–0,31 s |
+
+- **Portadas por detrás** (`server/books/repository.ts`): solo cambia **cuándo** se llama a `resolveCover`; `cover-fallback.ts` no se ha tocado y lo guardado en 6 libros de prueba fue idéntico antes y después (URL, fuente y tamaño).
+  - Libro nuevo: en la petición solo se mide la portada propia (la cadena con todas las fuentes en `skip`), para no guardar la miniatura de 128 px. Si es suficiente, se guarda como siempre; si no, o si no trae ninguna, la cadena completa va en `after()`.
+  - Libro guardado sin portada, o refresco (30 días) de uno que ya tenía portada: se responde con lo guardado y todo va en `after()`.
+  - Mientras falta la cadena no se escribe `coverCheckedAt`. La escritura de `after()` filtra por `_id` y `fetchedAt` (un refresco posterior manda) y no se lanzan dos a la vez del mismo libro en una instancia.
+- **La portada encontrada aparece sola**: `Book.coverPending` → `LiveCover` (envuelve a `CoverViewer`) pregunta a `GET /api/books/[id]/cover` (sesión, 60/min, solo lee `books`) a los 1,5, 4, 8 y 13 s. Hace falta porque `staleTimes.dynamic` reutiliza la ficha 5 min.
+- **Vista previa desde la búsqueda**: `lib/book-preview.ts` guarda en memoria los resultados; el fallback de la ficha (`KnownBookHero`, con `useParams` en su propio `<Suspense>`) muestra portada, título, autor y año, con esqueletos solo en el resto. Sin datos (Inicio, perfil, enlace directo, escáner) sale el esqueleto.
+- **Sin precarga de datos de las fichas**: cada una gastaría una petición a Google u Open Library, escribiría en `books` un libro que quizá no se abra y lanzaría la búsqueda de portada; la cuota se comparte con la búsqueda y la ficha no tiene rate limit propio. Solo se precarga el App Shell (comportamiento de `<Link>`), que no consulta nada.
+- **Sesión**: `getCurrentUser()` sigue antes de `getBook`, así que `after()` solo se programa con sesión validada. Timeouts sin cambios.
+- **Sin huecos al cambiar de portada** (sin tocar `BookCover` ni `CoverViewer`): `CoverHandoff` deja la portada de la vista previa encima de la de la ficha hasta que esta se puede pintar (antes quedaba en blanco ≈ 0,6–0,85 s: es otra URL); si la definitiva falla, sale la cubierta tipográfica. `LiveCover` descarga la portada nueva antes de cambiarla (mismo `sizes`, 192 px: si cambia el de la portada grande, cambiarlo también ahí). La portada de la vista previa puede tardar en aparecer la primera vez (se pide a 192 px).
+- **Limitaciones**: un libro con portada propia pequeña la cambia a los pocos segundos. Si la propia es **apaisada** (visto en un libro de Google), se enseña entera, como una franja, hasta que la búsqueda la sustituye (≈ 3 s); antes no llegaba a verse. Pendiente de decidir. Si se añade a la estantería antes de que termine la búsqueda, Inicio y Perfil pueden enseñar la portada anterior hasta el siguiente refresco.
+- **Pendiente de probar**: en Vercel (`after()`) y en el iPhone; no se midió ningún libro de Open Library ni el alta por ISBN. Sin dependencias ni variables nuevas.
+
 (Claude añade aquí las decisiones nuevas de cada sesión.)
 
 ---
@@ -286,7 +308,7 @@ Las colecciones de Better Auth (`user`, `session`, `account`, `verification`) la
   language?: string,
   fetchedAt: Date,
 }
-// índice único: { source, sourceId }; índice: { isbn13 }
+// índice único: { source, sourceId }; índices: { isbn13 }, { isbn10 }
 
 // userBooks — un libro en la estantería de un usuario
 {
@@ -395,7 +417,7 @@ Dirección: **«papel y tinta»**. Una app de lectura cálida, con titulares en 
 Barra inferior fija con 4 pestañas:
 
 1. **Inicio** (`/`): libros en "Leyendo" y actividad reciente de amigos
-2. **Buscar** (`/buscar`): búsqueda de libros
+2. **Buscar** (`/buscar`): búsqueda de libros y escáner de ISBN con la cámara
 3. **Chat** (`/chat`): conversaciones
 4. **Perfil** (`/perfil`): mi perfil y mi estantería
 
@@ -734,6 +756,5 @@ Hecho cuando: puedo fijar el objetivo, el progreso y el ritmo son correctos con 
 
 ## Ideas para más adelante
 
-- **Escáner de código de barras** con la cámara para añadir libros por ISBN.
 - **Importar desde Goodreads** con su exportación CSV.
 - **Desuscribir de Pusher al eliminar una amistad** (pendiente de bajo riesgo de la Sesión 9).
